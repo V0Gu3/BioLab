@@ -1,7 +1,7 @@
 const test=require('node:test'),assert=require('node:assert/strict'),fs=require('node:fs'),vm=require('node:vm');
 const source=fs.readFileSync(require.resolve('../orders.js'),'utf8');
 function loadFinancials(orders,quotes,lines){
-  const context=vm.createContext({commercialOrders:()=>orders,quotations:()=>quotes,requestLines:()=>lines,window:{BioCommercialMoney:require('../commercial-money')}});
+  const context=vm.createContext({store:{orderLines:lines},commercialOrders:()=>orders,quotations:()=>quotes,requestLines:()=>lines,window:{BioCommercialMoney:require('../commercial-money')}});
   const start=source.indexOf('  const dossierCurrency ='),end=source.indexOf('  const dossierDate =',start),lineStart=source.indexOf('  function financialRequestLines('),lineEnd=source.indexOf('  function dossierData(',lineStart);
   vm.runInContext(source.slice(start,end)+source.slice(lineStart,lineEnd)+'\nthis.financialView={dossierCurrency,dossierMoney,dossierFinancialTotals,dossierTotalsLabel,dossierRecordAmount,financialRequestLines};',context);
   return context.financialView;

@@ -38,6 +38,21 @@ function sheetRows(book, name) {
   return rows.slice(headerIndex + 1).filter(row => row.length).map(row => Object.fromEntries(rows[headerIndex].map((key, i) => [key, row[i]])));
 }
 
+test('C8-08: pantalla y Excel excluyen la unidad cancelada y prorratean el descuento',async()=>{
+  const id='PI-261123-0001',lineId=`LIN-${id}-001`,state={
+    'nexo-commercial-orders':[{id,quotationId:'COT-QA',currency:'MXN',total:5522.62,items:[{sku:'1610718',quantity:3,unitPrice:1763.29,discount:10,discountTotal:528.99,taxRate:16,currency:'MXN'}]}],
+    'nexo-sales-quotations':[{id:'COT-QA',taxRate:16}],
+    'nexo-order-operations-v1':{requisitions:[{id,type:'customer_order'}],orderLines:[{id:lineId,requisitionId:id,catalog:'1610718',quantityRequested:3,quantityCancelled:1,quantityDelivered:2}],shipments:[{id:'S',folio:'REM-QA',requisitionId:id,items:[{orderLineId:lineId,quantity:2}]}]}
+  },before=JSON.stringify(state),ui=reportUI(state),report=await ui.api.reportData(),record=report.records[0];
+  assert.equal(record.amount,3681.75);assert.equal(record.requested,2);assert.equal(record.products[0].subtotal,3526.58);assert.equal(record.products[0].discountTotal,352.66);
+  await ui.api.exportReport();
+  for(const sheet of ['Resumen pedidos','Detalle productos']){
+    const row=sheetRows(ui.workbook(),sheet)[0];assert.equal(row.Subtotal,3526.58);assert.equal(row.Descuento,352.66);assert.equal(row.IVA,507.83);assert.equal(row.Total,3681.75);
+  }
+  const row=sheetRows(ui.workbook(),'Detalle productos')[0];assert.equal(row['Cantidad solicitada'],2);assert.equal(row['Precio unitario'],1763.29);
+  assert.equal(JSON.stringify(state),before);
+});
+
 test('C8-01: la ruta real de Pruebas incluye el IVA de origen en pantalla y ambas hojas del Excel', async () => {
   const state = historicalFixture(), before = JSON.stringify(state), ui = reportUI(state);
   const report = await ui.api.reportData();

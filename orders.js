@@ -767,9 +767,11 @@
   function downloadShipmentDocument(shipmentId, preview = false) {
     const shipment = store.shipments.find(item => item.id === shipmentId), request = shipment && store.requisitions.find(item => item.id === shipment.requisitionId);
     if (!shipment || !request || !window.BioFlowDocs) return notify('No fue posible generar la remisión.');
-    const items = shipment.items.map(item => { const line = store.orderLines.find(candidate => candidate.id === item.orderLineId), supply = documentSupplyContext(line); return { catalog: line?.catalog, description: line?.description, supplier: supply.supplier, quantity: item.quantity, unitPrice: line?.unitPrice, total: line?.unitPrice == null ? null : core.numberValue(item.quantity) * core.numberValue(line.unitPrice), currency: line?.currency || supply.currency }; });
+    const financialLines=financialRequestLines(request),orderedShipments=store.shipments.filter(item=>item.requisitionId===request.id&&!item.cancelled&&!['cancelled','canceled','void'].includes(item.status)).slice().sort((a,b)=>String(a.deliveredAt||a.date||'').localeCompare(String(b.deliveredAt||b.date||''))||String(a.id).localeCompare(String(b.id))),priorShipments=orderedShipments.slice(0,Math.max(0,orderedShipments.findIndex(item=>item.id===shipment.id)));
+    const items = shipment.items.map(item => { const line = financialLines.find(candidate => candidate.id === item.orderLineId), supply = documentSupplyContext(line),amounts=window.BioCommercialMoney.deliveryAmounts(line||{},item.quantity,priorShipments.flatMap(prior=>prior.items||[]).filter(prior=>prior.orderLineId===item.orderLineId).reduce((sum,prior)=>sum+Number(prior.quantity||0),0)); return { ...amounts,catalog: line?.catalog, description: `${line?.description||'Producto'} · Descuento ${amounts.discount}% (${dossierMoney(amounts.discountTotal,amounts.currency)}); precio neto unitario ${dossierMoney(amounts.netUnitPrice,amounts.currency)}`, supplier: supply.supplier, currency: line?.currency || supply.currency }; });
+    const financial=window.BioCommercialMoney.snapshot({items:items.map(item=>({...item,taxRate:0}))});
     const suppliers = [...new Set(items.map(item => item.supplier).filter(Boolean))];
-    return window.BioFlowDocs[preview ? 'preview' : 'download']('remision', { id: shipment.folio || shipment.id, date: shipment.date || String(shipment.deliveredAt || '').slice(0, 10), status: shipmentTypeLabel(shipment), client: request.customerName, recipient: shipment.recipient || shipment.receivedBy || shipment.deliveredTo || 'No registrado', supplier: suppliers.join(' · ') || null, origin: 'Almacén 1', reference: request.clientOrderId || request.id, related: `${request.quotationId || ''} - ${request.id}`, items, auditId: shipment.id, notes: shipment.observations || 'Entrega registrada con salida de inventario. El proveedor de origen se identifica por partida; los costos de compra se resguardan en los comprobantes internos.' }, { filename: `remision-${shipment.folio || shipment.id}.pdf` });
+    return window.BioFlowDocs[preview ? 'preview' : 'download']('remision', { id: shipment.folio || shipment.id, date: shipment.date || String(shipment.deliveredAt || '').slice(0, 10), status: shipmentTypeLabel(shipment), client: request.customerName, recipient: shipment.recipient || shipment.receivedBy || shipment.deliveredTo || 'No registrado', supplier: suppliers.join(' · ') || null, origin: 'Almacén 1', reference: request.clientOrderId || request.id, related: `${request.quotationId || ''} - ${request.id}`, items,subtotal:financial.subtotal,discountTotal:financial.discountTotal,total:financial.total,totalsByCurrency:financial.totalsByCurrency,auditId: shipment.id, notes: shipment.observations || 'Entrega registrada con salida de inventario. El proveedor de origen se identifica por partida; los costos de compra se resguardan en los comprobantes internos.' }, { filename: `remision-${shipment.folio || shipment.id}.pdf` });
   }
   const nextRequisitionFolio = dateValue => {
     const code = String(dateValue || new Date().toISOString().slice(0, 10)).replaceAll('-', '').slice(2);
@@ -1580,7 +1582,7 @@
   const dossierMoney = (value, currency='MXN') => currency==='MULTI'?'Importe no disponible':new Intl.NumberFormat('es-MX',{style:'currency',currency:String(currency||'MXN').toUpperCase(),currencyDisplay:'code',maximumFractionDigits:2}).format(Number(value||0)).replace(/\u00a0/g,' ');
   function dossierFinancialTotals(request,lines){
     const order=commercialOrders().find(item=>item.id===request.clientOrderId||item.id===request.id);
-    const financial=order?.items?.length&&window.BioCommercialMoney?window.BioCommercialMoney.snapshot(order,quotations()):order;
+    const financial=order?.items?.length&&window.BioCommercialMoney?window.BioCommercialMoney.effectiveSnapshot(order,quotations(),store):order;
     if(financial?.totalsByCurrency?.length)return financial.totalsByCurrency;
     if(financial?.byCurrency?.length)return financial.byCurrency;
     if(financial?.total!=null&&financial.currency&&financial.currency!=='MULTI')return [{currency:financial.currency,total:financial.total}];
@@ -1589,7 +1591,7 @@
     return [...totals.values()];
   }
   const dossierTotalsLabel = (totals=[],value=0,currency='MXN') => totals.length?totals.map(total=>dossierMoney(total.total,total.currency)).join(' · '):dossierMoney(value,currency);
-  function dossierRecordAmount(record){const financial=record?.items?.length&&window.BioCommercialMoney?window.BioCommercialMoney.snapshot(record,quotations()):record;return dossierTotalsLabel(financial?.totalsByCurrency||financial?.byCurrency||[],financial?.total,financial?.currency);}
+  function dossierRecordAmount(record){const financial=record?.items?.length&&window.BioCommercialMoney?window.BioCommercialMoney.effectiveSnapshot(record,quotations(),store):record;return dossierTotalsLabel(financial?.totalsByCurrency||financial?.byCurrency||[],financial?.total,financial?.currency);}
   const dossierDate = value => window.BioDeliveryPresentation.format(value);
   const shipmentTypeLabel = shipment => window.BioDeliveryPresentation.label(shipment, requestLines(shipment.requisitionId), store.shipments);
   const shipmentDateLabel = shipment => window.BioDeliveryPresentation.dateLabel(shipment);
@@ -1601,12 +1603,12 @@
   const reservationStatusLabel = value => ({ active: 'Activa', consumed: 'Consumida', released: 'Liberada', cancelled: 'Cancelada' })[value] || 'Por revisar';
   function financialRequestLines(request) {
     const order = commercialOrders().find(order => order.id === request.clientOrderId || order.id === request.id);
-    const financial = order && window.BioCommercialMoney?.snapshot(order, quotations());
+    const financial = order && window.BioCommercialMoney?.effectiveSnapshot(order, quotations(), store);
     return requestLines(request.id).map((line, index) => {
-      const item = financial?.items?.[index];
+      const item = financial?.items?.find(item=>String(item.orderLineId)===String(line.id)) || financial?.items?.[index];
       if (!item) return line;
       const { unitPrice, discount, discountTotal, subtotal, taxable, taxRate, taxAmount, total, currency } = item;
-      return { ...line, unitPrice, discount, discountTotal, subtotal, taxable, taxRate, taxAmount, total, currency };
+      return { ...line, quantity:item.quantity, quantityOriginal:item.quantityOriginal, unitPrice, discount, discountTotal, subtotal, taxable, taxRate, taxAmount, total, currency };
     });
   }
   function dossierData(request) {
@@ -1714,7 +1716,7 @@
   }
 
   q('#backToClientOrders').addEventListener('click', () => document.querySelector('[data-view="salesOrdersView"]')?.click());
-  window.BioOrders = { ...(window.BioOrders || {}), openSellerOrderTrace: renderSellerOrderTrace, openTrackingWorkbench, openDeliveryWorkbench };
+  window.BioOrders = { ...(window.BioOrders || {}), financialOperations:()=>store, openSellerOrderTrace: renderSellerOrderTrace, openTrackingWorkbench, openDeliveryWorkbench };
   q('#orderTrackingList').addEventListener('click', event => { const button = event.target.closest('[data-order-detail]'), row = event.target.closest('[data-tracking-select]'), statusBadge = event.target.closest('.order-status-badge'); if (button) { renderOrderDetail(button.dataset.orderDetail); return; } if (row) { trackingSelectedRequestId = row.dataset.trackingSelect; renderOrderDashboard(); return; } if (statusBadge) { const label = statusBadge.textContent.trim(), match = Object.entries(core.STATUS_LABELS).find(([, shown]) => shown === label)?.[0]; if (match) { q('#orderStatusFilter').value = match; renderOrderDashboard(); } } });
   q('#orderTrackingPagination').addEventListener('click', event => { const button = event.target.closest('[data-tracking-page]'); if (!button || button.disabled) return; trackingPage = Number(button.dataset.trackingPage); renderOrderDashboard(); });
   q('#orderTrackingPageSize').addEventListener('change', event => { trackingPageSize = Number(event.target.value) || 25; trackingPage = 1; renderOrderDashboard(); });

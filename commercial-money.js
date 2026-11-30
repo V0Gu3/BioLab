@@ -33,5 +33,27 @@
     const totalsByCurrency = [...buckets.values()], single = totalsByCurrency.length === 1 ? totalsByCurrency[0] : null;
     return { ...record, items, totalsByCurrency, currency: single?.currency || (totalsByCurrency.length > 1 ? 'MULTI' : record.currency || 'MXN'), ...(single || {}), taxRate: items.length && items.every(item => item.taxRate === items[0].taxRate) ? items[0].taxRate : null };
   }
-  return { round, taxRate, snapshot };
+  function effectiveSnapshot(record = {}, quotations = [], operations = {}) {
+    const requestIds = new Set([record.id, ...(operations.requisitions || []).filter(request => String(request.clientOrderId) === String(record.id)).map(request => request.id)].map(String));
+    const lines = (operations.orderLines || []).filter(line => requestIds.has(String(line.requisitionId)));
+    const items = (record.items || []).map((item,index) => {
+      const generatedId=`LIN-${record.id}-${String(index+1).padStart(3,'0')}`;
+      const identityMatch=line=>(item.productId&&String(line.productId)===String(item.productId))||(item.sku&&String(line.catalog||line.sku)===String(item.sku))||(item.number&&String(line.catalog)===String(item.number));
+      const matching=lines.filter(identityMatch);
+      const line=lines.find(line=>String(line.id)===String(item.orderLineId||generatedId)||String(line.commercialItemId||'')===String(item.id)) || (matching.length===1?matching[0]:!lines[index]?.productId&&!lines[index]?.catalog?lines[index]:null);
+      const originalQuantity=Math.max(0,n(item.quantityOriginal ?? item.quantity)), cancelled=Math.min(originalQuantity,Math.max(0,n(line?.quantityCancelled ?? item.quantityCancelled))),quantity=originalQuantity-cancelled;
+      const discount=item.discountTotal ?? item.lineDiscount ?? item.discountAmount;
+      return {...item,orderLineId:line?.id||item.orderLineId,quantityOriginal:originalQuantity,quantityCancelled:cancelled,quantity,
+        ...(discount!=null?{discountTotal:round(n(discount)*(n(item.quantity)>0?quantity/n(item.quantity):0))}:{}),
+        cancellationReason:line?.cancellationReason||item.cancellationReason||''};
+    });
+    return snapshot({...record,items},quotations);
+  }
+  function deliveryAmounts(item,quantity,previousQuantity=0) {
+    const qty=Math.max(0,n(quantity)),previous=Math.max(0,n(previousQuantity)),subtotal=round(qty*n(item.unitPrice));
+    const accumulatedDiscount=quantity=>round(n(item.quantity)>0?n(item.discountTotal)*quantity/n(item.quantity):quantity*n(item.unitPrice)*n(item.discount)/100);
+    const discountTotal=round(accumulatedDiscount(previous+qty)-accumulatedDiscount(previous)),taxable=round(subtotal-discountTotal);
+    return {quantity:qty,unitPrice:n(item.unitPrice),discount:n(item.discount),discountTotal,subtotal,taxable,total:taxable,currency:item.currency,netUnitPrice:qty?round(taxable/qty):0};
+  }
+  return { round, taxRate, snapshot, effectiveSnapshot, deliveryAmounts };
 });

@@ -28,7 +28,7 @@ function buildInternalOrdersReport(state = {}, user, filters = {}) {
   const supplierOrders = Array.isArray(operations.supplierOrders) ? operations.supplierOrders : [];
   const supplierLines = Array.isArray(operations.supplierOrderLines) ? operations.supplierOrderLines : [];
   const shipments = Array.isArray(operations.shipments) ? operations.shipments : [];
-  const clientOrders = (Array.isArray(state['nexo-commercial-orders']) ? state['nexo-commercial-orders'] : []).map(order => order.items?.length && money ? money.snapshot(order, state['nexo-sales-quotations'] || []) : order);
+  const clientOrders = (Array.isArray(state['nexo-commercial-orders']) ? state['nexo-commercial-orders'] : []).map(order => order.items?.length && money ? money.effectiveSnapshot(order, state['nexo-sales-quotations'] || [],operations) : order);
   const clients = Array.isArray(state['nexo-clients']) ? state['nexo-clients'] : [];
   const clientById = new Map(clientOrders.map(order => [String(order.id), order]));
   const supplierById = new Map(supplierOrders.map(order => [String(order.id), order]));
@@ -57,7 +57,7 @@ function buildInternalOrdersReport(state = {}, user, filters = {}) {
       const requested = Math.max(0, n(line.quantityRequested) - n(line.quantityCancelled));
       const delivered = deliveredByLine.get(String(line.id)) || 0;
       const purchaseRequired = Math.max(0, requested - n(line.reservedQuantity)), purchased = Math.min(purchaseRequired, Math.max(purchasedByLine.get(String(line.id)) || 0, n(line.quantityPurchased), n(line.quantityReceived), Math.max(0, delivered - n(line.reservedQuantity))));
-      const financialLine = clientOrder.items?.[requestLines.indexOf(line)] || line;
+      const financialLine = clientOrder.items?.find(item=>String(item.orderLineId)===String(line.id)) || clientOrder.items?.[requestLines.indexOf(line)] || line;
       const unitPrice = round(financialLine.unitPrice), subtotal = round(financialLine.subtotal == null ? requested * unitPrice : financialLine.subtotal), taxRate = n(financialLine.taxRate), taxAmount = round(financialLine.taxAmount == null ? subtotal * taxRate / 100 : financialLine.taxAmount), total = round(financialLine.total == null ? subtotal + taxAmount : financialLine.total);
       return { lineId: line.id, productId: line.productId || null, sku: line.catalog || line.sku || '', product: line.description || 'Producto sin descripción', unit: line.unit || 'unidad', currency: String(line.currency || reportCurrency || 'MXN').toUpperCase(), unitPrice, subtotal, discount: n(financialLine.discount), discountTotal: round(financialLine.discountTotal), taxRate, taxAmount, total, requested, purchased, delivered, pending: Math.max(0, requested - delivered), overDelivery: Math.max(0, delivered - requested), deliveryStatus: deliveryStatus(requested, delivered, cancelled(request)) };
     });
