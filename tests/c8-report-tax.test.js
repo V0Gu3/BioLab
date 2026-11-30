@@ -17,13 +17,14 @@ function historicalFixture() {
   };
 }
 
-function reportUI(state) {
+function reportUI(state, { lazyExcel = false } = {}) {
   const elements = new Map(), notices = [];
   const $ = selector => { if (!elements.has(selector)) elements.set(selector, { value: selector === '#internalOrdersPeriod' ? 'all' : '', dataset: {}, textContent: '', innerHTML: '' }); return elements.get(selector); };
   let workbook;
   const excel = { ...XLSX, writeFile(book) { workbook = XLSX.read(XLSX.write(book, { type: 'buffer', bookType: 'xlsx' }), { type: 'buffer' }); } };
-  const window = { __BIO_TRAINING__: true, BioInternalOrdersReport: core, BioDeliveryPresentation: require('../delivery-presentation'), XLSX: excel, showToast: text => notices.push(text), lucide: { createIcons() {} } };
-  const context = vm.createContext({ window, document: { querySelector: $, addEventListener() {} }, localStorage: { getItem: key => state[key] == null ? null : JSON.stringify(state[key]) }, URLSearchParams, XLSX: excel, fetch() { throw Error('El reporte de Pruebas no debe generar consultas de red.'); } });
+  const window = { __BIO_TRAINING__: true, BioInternalOrdersReport: core, BioDeliveryPresentation: require('../delivery-presentation'), XLSX: lazyExcel ? undefined : excel, showToast: text => notices.push(text), lucide: { createIcons() {} } };
+  const context = vm.createContext({ window, document: { querySelector: $, addEventListener() {} }, localStorage: { getItem: key => state[key] == null ? null : JSON.stringify(state[key]) }, URLSearchParams, XLSX: lazyExcel ? undefined : excel, fetch() { throw Error('El reporte de Pruebas no debe generar consultas de red.'); } });
+  window.BioLibraries = { async excel() { window.XLSX = excel; context.XLSX = excel; } };
   const source = fs.readFileSync(require.resolve('../reports.js'), 'utf8');
   vm.runInContext(source.replace(/\}\)\(\);\s*$/, 'window.__testReport = { reportData, exportReport, render, setLatest: body => { latest = body; } };})();'), context);
   return { api: window.__testReport, elements, notices, workbook: () => workbook };
@@ -44,6 +45,7 @@ test('C8-01: la ruta real de Pruebas incluye el IVA de origen en pantalla y amba
   ui.api.setLatest(report); ui.api.render();
   assert.match(ui.elements.get('#internalOrdersList').innerHTML, /491\.74/);
   assert.doesNotMatch(ui.elements.get('#internalOrdersList').innerHTML, /570\.41/);
+  assert.match(ui.elements.get('#internalOrdersList').innerHTML, /Subtotal.*491\.74.*Descuento.*0\.00.*IVA.*0\.00.*Total.*491\.74/);
   await ui.api.exportReport();
   const book = ui.workbook(); assert.ok(book, ui.notices.join(' | '));
   const summary = sheetRows(book, 'Resumen pedidos')[0];
@@ -52,6 +54,41 @@ test('C8-01: la ruta real de Pruebas incluye el IVA de origen en pantalla y amba
   assert.deepEqual(products.map(row => row.Subtotal), [50.07, 311.89, 129.78]);
   assert.ok(products.every(row => row.IVA === 0 && row.Total === row.Subtotal));
   assert.equal(JSON.stringify(state), before);
+});
+
+test('C8-01: espera al generador de Excel y recalcula totales antiguos igual que el pedido y PDF', async () => {
+  const state = historicalFixture();
+  const order = state['nexo-commercial-orders'][0];
+  order.items = [{ sku:'ANTIGUO', quantity:2, unitPrice:667.483, currency:'MXN', taxRate:16 }];
+  order.currency = 'MXN'; order.total = 1548.57;
+  state['nexo-sales-quotations'][0].currency = 'MXN'; state['nexo-sales-quotations'][0].taxRate = 16;
+  state['nexo-order-operations-v1'].orderLines = [{id:'L',requisitionId:order.id,catalog:'ANTIGUO',quantityRequested:2,currency:'MXN'}];
+  const before = JSON.stringify(state), ui = reportUI(state, {lazyExcel:true});
+  const canonical = require('../commercial-money').snapshot(order, state['nexo-sales-quotations']);
+  const record = (await ui.api.reportData()).records[0];
+  assert.equal(record.amount, canonical.total);
+  assert.equal(record.amount,1548.55);
+  await ui.api.exportReport();
+  for (const sheet of ['Resumen pedidos','Detalle productos']) {
+    const row = sheetRows(ui.workbook(),sheet)[0];
+    assert.equal(row.Subtotal,1334.96); assert.equal(row.IVA,213.59); assert.equal(row.Total,1548.55);
+  }
+  assert.equal(JSON.stringify(state),before);
+});
+
+test('C8-01: los filtros combinados limitan pantalla y Excel al pedido y cliente solicitados', async () => {
+  const state = historicalFixture();
+  state['nexo-order-operations-v1'].requisitions.push({ id: 'PI-OTRO', type: 'customer_order', customerName: 'Otro cliente', responsible: 'Otra persona' });
+  const ui = reportUI(state);
+  await ui.api.reportData();
+  ui.elements.get('#internalOrdersOrder').value = 'PI-261102-0003';
+  assert.equal((await ui.api.reportData()).records.length, 1);
+  await ui.api.exportReport();
+  assert.deepEqual(sheetRows(ui.workbook(), 'Resumen pedidos').map(row => row['Pedido Interno']), ['PI-261102-0003']);
+  ui.elements.get('#internalOrdersClient').value = 'Otro cliente';
+  assert.equal((await ui.api.reportData()).records.length, 0);
+  assert.equal(core.buildInternalOrdersReport(state, null, { seller: 'Otra persona' }).records[0].id, 'PI-OTRO');
+  assert.equal(core.buildInternalOrdersReport(state, null, { supplierOrder: 'NO-EXISTE' }).records.length, 0);
 });
 
 test('C8-01: conserva IVA 16% y la separación de monedas en los demás pedidos', async () => {

@@ -35,7 +35,7 @@ function buildInternalOrdersReport(state = {}, user, filters = {}) {
   const lineById = new Map(lines.map(line => [String(line.id), line]));
   const query = key(filters.query);
   const from = dateKey(filters.from), to = dateKey(filters.to), month = text(filters.month), year = text(filters.year);
-  const matches = value => !query || key(value).includes(query);
+  const matches = (value, search = query) => key(value).includes(key(search));
 
   const records = requisitions.filter(request => request?.source === 'quotation_client_order' || request?.type === 'customer_order').map(request => {
     const clientOrder = clientById.get(String(request.clientOrderId || request.id)) || {};
@@ -81,12 +81,12 @@ function buildInternalOrdersReport(state = {}, user, filters = {}) {
     if (!from && !to && year && date.slice(0, 4) !== year) return false;
     if (filters.status && record.status !== filters.status) return false;
     if (filters.deliveryStatus && record.deliveryStatus !== filters.deliveryStatus) return false;
-    if (filters.client && ![record.clientNumber, record.client].some(matches)) return false;
+    if (filters.client && ![record.clientNumber, record.client].some(value => matches(value, filters.client))) return false;
     if (filters.product && !record.products.some(product => String(product.productId || '') === String(filters.product))) return false;
-    if (filters.seller && !matches(record.seller)) return false;
-    if (filters.order && !matches(record.id)) return false;
-    if (filters.supplierOrder && !record.purchaseOrders.some(order => matches(order.id))) return false;
-    return !query || [record.id, record.quotationId, record.clientNumber, record.client, record.seller, ...record.purchaseOrders.map(order => order.id), ...record.products.flatMap(product => [product.sku, product.product])].some(matches);
+    if (filters.seller && !matches(record.seller, filters.seller)) return false;
+    if (filters.order && !matches(record.id, filters.order)) return false;
+    if (filters.supplierOrder && !record.purchaseOrders.some(order => matches(order.id, filters.supplierOrder))) return false;
+    return !query || [record.id, record.quotationId, record.clientNumber, record.client, record.seller, ...record.purchaseOrders.map(order => order.id), ...record.products.flatMap(product => [product.sku, product.product])].some(value => matches(value));
   }).sort((a, b) => String(b.date).localeCompare(String(a.date)) || String(b.id).localeCompare(String(a.id)));
   const summary = { total: filtered.length, inProgress: filtered.filter(record => !['closed', 'cancelled', 'delivered', 'invoiced'].includes(record.status)).length, partial: filtered.filter(record => record.deliveryStatus === 'partial').length, complete: filtered.filter(record => record.deliveryStatus === 'complete').length, none: filtered.filter(record => record.deliveryStatus === 'none').length };
   return { records: filtered, summary };
