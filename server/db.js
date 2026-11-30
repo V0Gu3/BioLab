@@ -5,6 +5,7 @@ const crypto = require('node:crypto');
 const { Pool } = require('pg');
 const commercialMoney = require('../commercial-money');
 const clientReadiness = require('../client-readiness');
+const productIdentities = require('./product-identities');
 const { isExpired: quotationIsExpired } = require('../quotation-conversion');
 
 const STATE_KEYS = Object.freeze([
@@ -145,6 +146,11 @@ async function openDatabase(options = {}) {
       ];
       for (const statement of statements) await migrationDb.query(statement);
       await migrationDb.query('INSERT INTO schema_migrations(version) VALUES (6) ON CONFLICT (version) DO NOTHING');
+    }
+    const productNumberMigration=await migrationDb.query('SELECT 1 FROM schema_migrations WHERE version=7');
+    if(!productNumberMigration.rows.length){
+      await productIdentities.initialize(migrationDb);
+      await migrationDb.query('INSERT INTO schema_migrations(version) VALUES (7) ON CONFLICT (version) DO NOTHING');
     }
   } finally {
     if (migrationLock) await migrationDb.query('SELECT pg_advisory_unlock($1)', [90226001]);
@@ -530,6 +536,7 @@ async function writeState(client, stateKey, payload, actor = 'Sistema', actorId 
   if (stateKey === 'nexo-fx-v1') validateFxState(payload);
   const storageKey = workspaceStateKey(workspace, stateKey), updated = timestamp();
   if(stateKey==='nexo-sales-quotations')await protectQuotationHistory(client,payload,storageKey,actor,actorId,workspace,options);
+  if(stateKey==='nexo-products')for(const event of await productIdentities.protect(client,payload,storageKey,workspace))await appendLedger(client,{...event,id:`PRODUCT-NUMBER:${crypto.randomUUID()}`,actorName:actor,actorId});
   const result = await client.query(`INSERT INTO app_state(state_key,payload_json,revision,updated_at,updated_by) VALUES($1,$2,1,$3,$4) ON CONFLICT(state_key) DO UPDATE SET payload_json=EXCLUDED.payload_json,revision=app_state.revision+1,updated_at=EXCLUDED.updated_at,updated_by=EXCLUDED.updated_by RETURNING state_key,revision,updated_at,updated_by`, [storageKey, JSON.stringify(payload), updated, actor]);
   const revision = result.rows[0], payloadHash = digest(canonicalJson(payload)), commitId = `STATE:${storageKey}:${revision.revision}`;
   await client.query('INSERT INTO state_commits(id,state_key,revision,payload_hash,previous_hash,actor_name,committed_at) VALUES($1,$2,$3,$4,(SELECT payload_hash FROM state_commits WHERE state_key=$2 ORDER BY revision DESC LIMIT 1),$5,$6) ON CONFLICT(state_key,revision) DO NOTHING', [commitId, storageKey, revision.revision, payloadHash, actor, updated]);

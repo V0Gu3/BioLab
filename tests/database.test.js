@@ -21,7 +21,8 @@ test('migra el estado local a PostgreSQL y materializa entidades', async () => {
     assert.equal((await listResource(db, 'quotations')).length, 1);
     assert.equal((await listResource(db, 'documents')).some(item => item.id === 'COT-260830-0001'), true);
     const audit = await listAudit(db);
-    assert.equal(audit.filter(item => item.immutable).length, 8);
+    assert.equal(audit.filter(item => item.immutable).length, 9);
+    assert.equal(audit.some(item=>item.action==='product_number_registered'&&item.entity_id==='1'),true);
     assert.equal(audit.some(item=>item.immutable&&item.action==='quotation_created'&&item.entity_id==='COT-260830-0001'),true);
     assert.equal(audit.some(item => item.action === 'state_committed' && item.entity_id === 'nexo-products'), true);
     assert.equal(Number((await db.query('SELECT COUNT(*) total FROM quotation_items')).rows[0].total), 1);

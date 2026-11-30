@@ -5,6 +5,7 @@ const path = require('node:path');
 const crypto = require('node:crypto');
 const inventoryProof = require('../inventory-proof');
 const clientReadiness = require('../client-readiness');
+const productIdentities = require('./product-identities');
 const { openDatabase, readState, readStateKeys, stateEgressDiagnostics, saveState, saveStates, importSnapshot, resetOperationalData, emptyTrainingState, listResource, listAudit, listQuotationHistory, createApproval, listApprovals, decideApproval, executiveDashboard, operationalAlerts, listClientQuotations, createInternalOrder, updateInternalOrder, activateInternalOrder, STATE_KEYS } = require('./db');
 const { assess: assessQuotationConversion } = require('../quotation-conversion');
 const { currentUser, login, createSessionForUser, setupReady, setupAdministrator, setPassword, sessionCookie, clearSession, clearUserSessions, verifyUserPassword } = require('./auth');
@@ -564,6 +565,14 @@ async function createApp(options = {}) {
       if (request.method === 'POST' && pathname === '/api/quotation-conversion/validate') {
         const body = await readJson(request), assessment = assessQuotationConversion(body.quotation, { canConvert: body.canConvert !== false, now: body.now ? new Date(body.now) : new Date() });
         return sendJson(response, assessment.ok ? 200 : 422, { ok: assessment.ok, assessment });
+      }
+      if (request.method === 'POST' && pathname === '/api/catalog/product-number') {
+        const state=await readPermissionState(db);
+        if(!can(authenticated,state,'catalog_manage'))return sendJson(response,403,{ok:false,error:'Tu perfil no tiene permiso para crear productos.'});
+        const body=await readJson(request),workspace=requestedWorkspace(request);
+        const supplierState=await readStateKeys(db,['nexo-suppliers'],workspace);
+        if(!(supplierState['nexo-suppliers']||[]).some(supplier=>String(supplier.id)===String(body.supplierId)))return sendJson(response,400,{ok:false,error:'Selecciona un proveedor válido.'});
+        return sendJson(response,200,{ok:true,...await productIdentities.propose(db,workspace,body)});
       }
       if (request.method === 'GET' && pathname === '/api/audit/quotation-history') {
         const state=await readPermissionState(db);
