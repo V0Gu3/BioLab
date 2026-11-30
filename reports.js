@@ -36,7 +36,7 @@
   }
   function trainingState() {
     const read = key => { try { return JSON.parse(localStorage.getItem(key) || 'null'); } catch { return null; } };
-    return Object.fromEntries(['nexo-order-operations-v1', 'nexo-commercial-orders', 'nexo-clients'].map(key => [key, read(key)]).filter(([, value]) => value !== null));
+    return Object.fromEntries(['nexo-order-operations-v1', 'nexo-commercial-orders', 'nexo-clients', 'nexo-sales-quotations'].map(key => [key, read(key)]).filter(([, value]) => value !== null));
   }
   async function reportData(includePaging = true) {
     if (inTraining()) {

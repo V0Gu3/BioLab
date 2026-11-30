@@ -1,0 +1,87 @@
+const test = require('node:test'), assert = require('node:assert/strict'), fs = require('node:fs'), vm = require('node:vm');
+const XLSX = require('xlsx-js-style');
+const core = require('../internal-orders-report-core');
+const { createTestDatabase } = require('./helpers/postgres');
+const { importSnapshot, readStateKeys } = require('../server/db');
+const { setupAdministrator } = require('../server/auth');
+const { createApp } = require('../server/server');
+
+function historicalFixture() {
+  const prices = [50.07, 311.89, 129.78];
+  const items = prices.map((unitPrice, i) => ({ sku: `SKU-${i}`, quantity: 1, unitPrice, currency: 'CAD', taxRate: 16 }));
+  return {
+    'nexo-sales-quotations': [{ id: 'COT-261027-0002', taxRate: 0, currency: 'CAD', total: 491.74, items: prices.map((unitPrice, i) => ({ sku: `SKU-${i}`, quantity: 1, unitPrice, currency: 'CAD' })) }],
+    'nexo-commercial-orders': [{ id: 'PI-261102-0003', quotationId: 'COT-261027-0002', currency: 'CAD', subtotal: 491.74, taxAmount: 78.67, total: 570.41, taxRate: 16, items }],
+    'nexo-clients': [],
+    'nexo-order-operations-v1': { requisitions: [{ id: 'PI-261102-0003', type: 'customer_order', customerName: 'QA' }], orderLines: prices.map((unitPrice, i) => ({ id: `L-${i}`, requisitionId: 'PI-261102-0003', catalog: `SKU-${i}`, quantityRequested: 1, unitPrice, taxRate: 16, currency: 'CAD' })) }
+  };
+}
+
+function reportUI(state) {
+  const elements = new Map(), notices = [];
+  const $ = selector => { if (!elements.has(selector)) elements.set(selector, { value: selector === '#internalOrdersPeriod' ? 'all' : '', dataset: {}, textContent: '', innerHTML: '' }); return elements.get(selector); };
+  let workbook;
+  const excel = { ...XLSX, writeFile(book) { workbook = XLSX.read(XLSX.write(book, { type: 'buffer', bookType: 'xlsx' }), { type: 'buffer' }); } };
+  const window = { __BIO_TRAINING__: true, BioInternalOrdersReport: core, BioDeliveryPresentation: require('../delivery-presentation'), XLSX: excel, showToast: text => notices.push(text), lucide: { createIcons() {} } };
+  const context = vm.createContext({ window, document: { querySelector: $, addEventListener() {} }, localStorage: { getItem: key => state[key] == null ? null : JSON.stringify(state[key]) }, URLSearchParams, XLSX: excel, fetch() { throw Error('El reporte de Pruebas no debe generar consultas de red.'); } });
+  const source = fs.readFileSync(require.resolve('../reports.js'), 'utf8');
+  vm.runInContext(source.replace(/\}\)\(\);\s*$/, 'window.__testReport = { reportData, exportReport, render, setLatest: body => { latest = body; } };})();'), context);
+  return { api: window.__testReport, elements, notices, workbook: () => workbook };
+}
+
+function sheetRows(book, name) {
+  const rows = XLSX.utils.sheet_to_json(book.Sheets[name], { header: 1 });
+  const headerIndex = rows.findIndex(row => row.includes('Pedido Interno'));
+  assert.ok(headerIndex >= 0);
+  return rows.slice(headerIndex + 1).filter(row => row.length).map(row => Object.fromEntries(rows[headerIndex].map((key, i) => [key, row[i]])));
+}
+
+test('C8-01: la ruta real de Pruebas incluye el IVA de origen en pantalla y ambas hojas del Excel', async () => {
+  const state = historicalFixture(), before = JSON.stringify(state), ui = reportUI(state);
+  const report = await ui.api.reportData();
+  assert.equal(report.records[0].amount, 491.74);
+  assert.equal(report.records[0].financialTotals[0].taxAmount, 0);
+  ui.api.setLatest(report); ui.api.render();
+  assert.match(ui.elements.get('#internalOrdersList').innerHTML, /491\.74/);
+  assert.doesNotMatch(ui.elements.get('#internalOrdersList').innerHTML, /570\.41/);
+  await ui.api.exportReport();
+  const book = ui.workbook(); assert.ok(book, ui.notices.join(' | '));
+  const summary = sheetRows(book, 'Resumen pedidos')[0];
+  assert.equal(summary.Moneda, 'CAD'); assert.equal(summary.Subtotal, 491.74); assert.equal(summary.IVA, 0); assert.equal(summary.Total, 491.74);
+  const products = sheetRows(book, 'Detalle productos');
+  assert.deepEqual(products.map(row => row.Subtotal), [50.07, 311.89, 129.78]);
+  assert.ok(products.every(row => row.IVA === 0 && row.Total === row.Subtotal));
+  assert.equal(JSON.stringify(state), before);
+});
+
+test('C8-01: conserva IVA 16% y la separación de monedas en los demás pedidos', async () => {
+  const state = historicalFixture();
+  state['nexo-sales-quotations'].push({ id: 'Q-MULTI', taxRate: 16, items: [] });
+  state['nexo-commercial-orders'].push({ id: 'PI-MULTI', quotationId: 'Q-MULTI', items: [{ sku: 'MX', quantity: 1, unitPrice: 100, currency: 'MXN' }, { sku: 'US', quantity: 1, unitPrice: 10, currency: 'USD' }] });
+  state['nexo-order-operations-v1'].requisitions.push({ id: 'PI-MULTI', type: 'customer_order' });
+  state['nexo-order-operations-v1'].orderLines.push(...['MXN', 'USD'].map((currency, i) => ({ id: `M${i}`, requisitionId: 'PI-MULTI', quantityRequested: 1, currency })));
+  const report = await reportUI(state).api.reportData();
+  const multi = report.records.find(record => record.id === 'PI-MULTI');
+  assert.equal(multi.currency, 'MULTI');
+  assert.deepEqual(multi.financialTotals.map(row => [row.currency, row.taxAmount, row.total]), [['MXN', 16, 116], ['USD', 1.6, 11.6]]);
+});
+
+test('C8-01: la API de Operativo respeta el IVA de origen sin consultar catálogos masivos', async () => {
+  const db = await createTestDatabase(); let server;
+  try {
+    const state = historicalFixture();
+    state['nexo-access-v1'] = { users: [{ id: 'USR-QA', name: 'QA', email: 'c8@example.test', role: 'administrator', status: 'active' }] };
+    await importSnapshot(db, state);
+    const session = await setupAdministrator(db, 'c8@example.test', 'Fixture-C8-only!123');
+    server = await createApp({ db }); await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+    const queries = [], query = db.query.bind(db);
+    db.query = (...args) => { queries.push(String(args[0])); return query(...args); };
+    const response = await fetch(`http://127.0.0.1:${server.address().port}/api/reports/internal-orders?export=all`, { headers: { Cookie: `bio_session=${session.token}` } });
+    assert.equal(response.status, 200);
+    const body = await response.json();
+    assert.equal(body.records[0].amount, 491.74); assert.equal(body.records[0].financialTotals[0].taxAmount, 0);
+    assert.ok(queries.some(sql => sql.includes('SELECT state_key,payload_json FROM app_state WHERE state_key IN')));
+    assert.ok(!queries.some(sql => sql.includes('SELECT state_key,payload_json FROM app_state WHERE state_key NOT LIKE')));
+    assert.equal((await readStateKeys(db, ['nexo-commercial-orders']))['nexo-commercial-orders'][0].total, 570.41);
+  } finally { if (server) await new Promise(resolve => server.close(resolve)); await db.end(); }
+});

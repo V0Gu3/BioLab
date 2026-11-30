@@ -616,7 +616,7 @@ async function createApp(options = {}) {
         return sendJson(response, 200, { ok: true, data });
       }
       if (request.method === 'GET' && pathname === '/api/reports/internal-orders') {
-        const currentState = await readState(db); if (!can(authenticated, currentState, 'reports')) return sendJson(response, 403, { ok: false, error: 'Tu perfil no tiene permiso para consultar reportes.' });
+        const currentState = await readStateKeys(db, ['nexo-access-v1', 'nexo-order-operations-v1', 'nexo-commercial-orders', 'nexo-clients', 'nexo-sales-quotations']); if (!can(authenticated, currentState, 'reports')) return sendJson(response, 403, { ok: false, error: 'Tu perfil no tiene permiso para consultar reportes.' });
         const filters = Object.fromEntries(['from', 'to', 'month', 'year', 'client', 'product', 'order', 'supplierOrder', 'seller', 'status', 'deliveryStatus', 'query'].map(key => [key, url.searchParams.get(key) || '']));
         const report = buildInternalOrdersReport(currentState, authenticated, filters);
         if (url.searchParams.get('export') === 'all') return sendJson(response, 200, { ok: true, ...report, pagination: { page: 1, pageSize: report.records.length, total: report.records.length, pages: 1 } });
