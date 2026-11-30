@@ -40,6 +40,7 @@
       ['nexo-price-loads', 'Listas de precios', 'Comprobante de carga de precios', 'price_load']
     ];
     documentSources.forEach(([key, origin, title, kind]) => (read(key, []) || []).forEach(item => rows.push(record('document', origin, item, { title, reference: item.quotationId || item.supplierName || item.movementId, detail: item.client || item.fileName || item.productName || item.status, downloadKind: kind }))));
+    (read('nexo-sales-quotations',[])||[]).forEach(quotation=>(quotation.statusHistory||[]).filter(event=>event.status==='cancelled').forEach((event,index)=>rows.push(record('document','Cotizaciones',{...event,id:`quotation-cancelled:${quotation.id}:${index}`},{title:'Cotización cancelada',reference:quotation.id,user:event.by,detail:event.reason||'Motivo histórico no registrado',downloadKind:'quotation',downloadId:quotation.id}))));
     const operationalDocuments = [
       ['supplierOrders', 'OC a proveedores', 'Orden de compra a proveedor', 'supplier_order'],
       ['supplierInvoices', 'Facturas de proveedor', 'Factura de proveedor', 'generic_document'],

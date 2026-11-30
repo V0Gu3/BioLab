@@ -179,6 +179,14 @@ function sameLockedBusinessData(before, after) {
 function enforceRequiredQuotationLock(currentState, nextQuotations) {
   const before = Array.isArray(currentState['nexo-sales-quotations']) ? currentState['nexo-sales-quotations'] : [], after = Array.isArray(nextQuotations) ? nextQuotations : [];
   const submitted = new Map(after.map(quotation => [String(quotation?.id || ''), quotation]));
+  for(const quotation of before){
+    const proposed=submitted.get(String(quotation.id));
+    if(!proposed)throw Object.assign(new Error(`No se puede eliminar la cotización ${quotation.id}. Conserva el historial y cancélala con justificación.`),{status:409});
+    if(!quotation.locked&&String(quotation.status||'').toLowerCase()!=='required'){
+      const history=quotation.statusHistory||[],nextHistory=proposed.statusHistory||[];
+      if(history.some((entry,index)=>!nextHistory[index]||!sameLockedBusinessData({statusHistory:[entry]},{statusHistory:[nextHistory[index]]})))throw Object.assign(new Error(`No se puede eliminar ni modificar la bitácora de la cotización ${quotation.id}.`),{status:409});
+    }
+  }
   for (const quotation of before.filter(item => item?.locked || String(item?.status || '').toLowerCase() === 'required')) {
     const proposed = submitted.get(String(quotation.id));
     // Estas marcas las asigna el endpoint de activación, nunca la pantalla.

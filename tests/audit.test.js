@@ -32,6 +32,12 @@ test('la API conserva la comprobación del permiso de auditoría', () => {
   assert.match(fs.readFileSync(require.resolve('../audit.js'), 'utf8'), /BioAccess\?\.can\('audit'\)/);
 });
 
+test('C8-04: Auditoría conserva una fila por cancelación con folio, motivo y responsable',()=>{
+  const audit=loadAudit({'nexo-sales-quotations':[{id:'COT-QA',status:'cancelled',createdAtISO:'2026-11-30T12:00:00Z',statusHistory:[{status:'cancelled',at:'2026-11-30T13:00:00Z',by:'Usuario QA',reason:'Motivo de cancelación QA'}]}]});
+  const row=audit.collect().find(row=>row.title==='Cotización cancelada');
+  assert.equal(row.reference,'COT-QA');assert.equal(row.user,'Usuario QA');assert.equal(row.detail,'Motivo de cancelación QA');assert.equal(row.downloadId,'COT-QA');
+});
+
 test('separa cambios de catálogo de movimientos físicos y evita duplicados por folio',()=>{
   const audit=loadAudit({'nexo-movements':[{id:'SAL-1',type:'salida',user:'Andrés Torres'},{id:'EDIT-1',type:'precio',title:'Producto editado',updatedBy:'Andrés Torres'}],'nexo-order-operations-v1':{inventoryMovements:[{id:'TECH-1',folio:'SAL-1',type:'exit'}]}});
   const rows=audit.collect();

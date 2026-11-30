@@ -504,11 +504,33 @@ async function appendLedger(db, event) {
   return { ...event, previousHash, eventHash, occurredAt };
 }
 
-async function writeState(client, stateKey, payload, actor = 'Sistema', actorId = null, workspace = 'operational') {
+async function protectQuotationHistory(client, payload, storageKey, actor, actorId, workspace, options) {
+  const { rows } = await client.query("SELECT jsonb_path_query_array(payload_json, '$[*].id') AS quotation_ids, jsonb_path_query_array(payload_json, '$[*] ? (@.status == \"cancelled\").id') AS cancelled_ids FROM app_state WHERE state_key=$1 FOR UPDATE",[storageKey]);
+  const previous=new Set((parseJson(rows[0]?.quotation_ids)||[]).map(String)), cancelled=new Set((parseJson(rows[0]?.cancelled_ids)||[]).map(String));
+  const submitted=new Set(payload.map(quote=>String(quote.id))),missing=[...previous].filter(id=>!submitted.has(id));
+  if(missing.length&&!options.allowQuotationReset)throw Object.assign(new Error(`No se puede eliminar la cotización ${missing[0]}. Conserva el historial y cancélala con justificación. Actualiza los datos antes de volver a guardar.`),{status:409});
+  const events=[];
+  for(const quote of payload){
+    const id=String(quote.id),isCancelled=String(quote.status||'').toLowerCase()==='cancelled';
+    if(cancelled.has(id)&&!isCancelled)throw Object.assign(new Error(`La cotización ${id} está cancelada. Conserva el historial y genera una nueva versión.`),{status:409});
+    if(!previous.has(id))events.push({eventType:'quotation_created',entityType:'quotation',entityId:id,detail:{workspace,snapshot:quote}});
+    if(isCancelled&&!cancelled.has(id)){
+      const entry=[...(quote.statusHistory||[])].reverse().find(entry=>entry.status==='cancelled'),reason=String(entry?.reason||quote.cancellationReason||'').trim();
+      if(previous.has(id)&&!reason)throw Object.assign(new Error(`La cancelación de ${id} requiere una justificación.`),{status:409});
+      if(reason)events.push({eventType:'quotation_cancelled',entityType:'quotation',entityId:id,detail:{workspace,reason,snapshot:quote}});
+    }
+  }
+  for(const id of missing)events.push({eventType:'quotation_removed_by_reset',entityType:'quotation',entityId:id,detail:{workspace,reason:options.reason}});
+  for(const event of events)await appendLedger(client,{...event,id:`QUOTATION:${crypto.randomUUID()}`,actorName:actor,actorId});
+}
+
+async function writeState(client, stateKey, payload, actor = 'Sistema', actorId = null, workspace = 'operational', options = {}) {
   if (!STATE_KEYS.includes(stateKey)) throw new Error(`Estado no permitido: ${stateKey}`);
   validateStatePayload(stateKey, payload);
   if (stateKey === 'nexo-fx-v1') validateFxState(payload);
-  const storageKey = workspaceStateKey(workspace, stateKey), updated = timestamp(), result = await client.query(`INSERT INTO app_state(state_key,payload_json,revision,updated_at,updated_by) VALUES($1,$2,1,$3,$4) ON CONFLICT(state_key) DO UPDATE SET payload_json=EXCLUDED.payload_json,revision=app_state.revision+1,updated_at=EXCLUDED.updated_at,updated_by=EXCLUDED.updated_by RETURNING state_key,revision,updated_at,updated_by`, [storageKey, JSON.stringify(payload), updated, actor]);
+  const storageKey = workspaceStateKey(workspace, stateKey), updated = timestamp();
+  if(stateKey==='nexo-sales-quotations')await protectQuotationHistory(client,payload,storageKey,actor,actorId,workspace,options);
+  const result = await client.query(`INSERT INTO app_state(state_key,payload_json,revision,updated_at,updated_by) VALUES($1,$2,1,$3,$4) ON CONFLICT(state_key) DO UPDATE SET payload_json=EXCLUDED.payload_json,revision=app_state.revision+1,updated_at=EXCLUDED.updated_at,updated_by=EXCLUDED.updated_by RETURNING state_key,revision,updated_at,updated_by`, [storageKey, JSON.stringify(payload), updated, actor]);
   const revision = result.rows[0], payloadHash = digest(canonicalJson(payload)), commitId = `STATE:${storageKey}:${revision.revision}`;
   await client.query('INSERT INTO state_commits(id,state_key,revision,payload_hash,previous_hash,actor_name,committed_at) VALUES($1,$2,$3,$4,(SELECT payload_hash FROM state_commits WHERE state_key=$2 ORDER BY revision DESC LIMIT 1),$5,$6) ON CONFLICT(state_key,revision) DO NOTHING', [commitId, storageKey, revision.revision, payloadHash, actor, updated]);
   await appendLedger(client, { id: commitId, eventType: workspace === 'training' ? 'training_state_committed' : 'state_committed', entityType: 'state', entityId: storageKey, actorId, actorName: actor, detail: { revision: revision.revision, payloadHash, workspace } });
@@ -575,7 +597,7 @@ async function resetOperationalData(db, actor, reason) {
   if (justification.length < 8) throw Object.assign(new Error('La justificación del restablecimiento debe tener al menos 8 caracteres.'), { status: 400 });
   return transaction(db, async client => {
     const state = emptyStateForReset(actor);
-    for (const key of STATE_KEYS) await writeState(client, key, state[key], actor.name, actor.id);
+    for (const key of STATE_KEYS) await writeState(client, key, state[key], actor.name, actor.id, 'operational', {allowQuotationReset:true,reason:justification});
     // El perfil de Desarrollo que ejecuta el restablecimiento permanece para
     // evitar una base inaccesible; las demás cuentas y sesiones se eliminan.
     await client.query('DELETE FROM users WHERE id<>$1', [actor.id]);
