@@ -19,14 +19,15 @@ function historicalFixture() {
 
 function reportUI(state, { lazyExcel = false } = {}) {
   const elements = new Map(), notices = [];
-  const $ = selector => { if (!elements.has(selector)) elements.set(selector, { value: selector === '#internalOrdersPeriod' ? 'all' : '', dataset: {}, textContent: '', innerHTML: '' }); return elements.get(selector); };
+  const $ = selector => { if (!elements.has(selector)) elements.set(selector, { value: selector === '#internalOrdersPeriod' ? 'all' : '', dataset: {}, textContent: '', innerHTML: '', setAttribute() {}, removeAttribute() {} }); return elements.get(selector); };
   let workbook;
   const excel = { ...XLSX, writeFile(book) { workbook = XLSX.read(XLSX.write(book, { type: 'buffer', bookType: 'xlsx' }), { type: 'buffer' }); } };
   const window = { __BIO_TRAINING__: true, BioInternalOrdersReport: core, BioDeliveryPresentation: require('../delivery-presentation'), XLSX: lazyExcel ? undefined : excel, showToast: text => notices.push(text), lucide: { createIcons() {} } };
+  window.location = { hash: '#reportes' };
   const context = vm.createContext({ window, document: { querySelector: $, addEventListener() {} }, localStorage: { getItem: key => state[key] == null ? null : JSON.stringify(state[key]) }, URLSearchParams, XLSX: lazyExcel ? undefined : excel, fetch() { throw Error('El reporte de Pruebas no debe generar consultas de red.'); } });
   window.BioLibraries = { async excel() { window.XLSX = excel; context.XLSX = excel; } };
   const source = fs.readFileSync(require.resolve('../reports.js'), 'utf8');
-  vm.runInContext(source.replace(/\}\)\(\);\s*$/, 'window.__testReport = { reportData, exportReport, render, setLatest: body => { latest = body; } };})();'), context);
+  vm.runInContext(source.replace(/\}\)\(\);\s*$/, 'window.__testReport = { reportData, exportReport, render, refreshOnEntry, setLatest: body => { latest = body; } };})();'), context);
   return { api: window.__testReport, elements, notices, workbook: () => workbook };
 }
 
@@ -54,6 +55,18 @@ test('C8-01: la ruta real de Pruebas incluye el IVA de origen en pantalla y amba
   assert.deepEqual(products.map(row => row.Subtotal), [50.07, 311.89, 129.78]);
   assert.ok(products.every(row => row.IVA === 0 && row.Total === row.Subtotal));
   assert.equal(JSON.stringify(state), before);
+});
+
+test('C8-01: volver a Reportes incorpora el pedido CAD nuevo sin recargar ni consultar la red en Pruebas', async () => {
+  const state = historicalFixture(), ui = reportUI(state);
+  await ui.api.refreshOnEntry();
+  assert.equal(ui.elements.get('#internalOrdersCount').textContent,'1 pedido');
+  state['nexo-commercial-orders'].push({id:'PI-CAD-NUEVO',currency:'CAD',taxRate:16,items:[{quantity:1,unitPrice:100,currency:'CAD'}]});
+  state['nexo-order-operations-v1'].requisitions.push({id:'PI-CAD-NUEVO',type:'customer_order'});
+  state['nexo-order-operations-v1'].orderLines.push({id:'CAD-L',requisitionId:'PI-CAD-NUEVO',quantityRequested:1,currency:'CAD'});
+  await ui.api.refreshOnEntry();
+  assert.equal(ui.elements.get('#internalOrdersCount').textContent,'2 pedidos');
+  assert.match(ui.elements.get('#internalOrdersList').innerHTML,/PI-CAD-NUEVO[\s\S]*IVA.*16\.00.*Total.*116\.00/);
 });
 
 test('C8-01: espera al generador de Excel y recalcula totales antiguos igual que el pedido y PDF', async () => {
