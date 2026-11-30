@@ -4,8 +4,16 @@ const {saveState,readStateKeys,resetOperationalData,listAudit}=require('../serve
 const identities=require('../server/product-identities');
 const {createApp}=require('../server/server');
 const {setupAdministrator,createSessionForUser}=require('../server/auth');
+const fs=require('node:fs'),vm=require('node:vm');
 const product=(id=21,name='Producto de prueba')=>({id,number:'1560021',sku:'PRV-001-001',supplierId:'PRV-001',name,active:true,a1:0,a2:0,price:0});
 const proposal=(db,workspace,description='Otro producto')=>identities.propose(db,workspace,{supplierId:'PRV-001',description,number:'1560021',sku:'PRV-001-002'});
+
+test('C8-07: recuperar un producto inactivo conserva su inventario y fotografías anteriores',()=>{
+ const source=fs.readFileSync(require.resolve('../app.js'),'utf8'),start=source.indexOf('const originalIndex=products.findIndex'),end=source.indexOf('if(priceEntry)',start);
+ const products=[{...product(),active:false,a1:5,a2:3,images:[{id:'foto-original'}]}];
+ vm.runInNewContext(source.slice(start,end),{products,id:21,stock:2,product:{...product(),a1:2,a2:0,images:[]}});
+ assert.equal(products.length,1);assert.equal(products[0].id,21);assert.equal(products[0].a1,7);assert.equal(products[0].a2,3);assert.equal(products[0].images[0].id,'foto-original');assert.equal(products[0].active,true);
+});
 
 test('C8-07: borrar conserva el número; solo misma descripción y proveedor recuperan la identidad original en ambos espacios',async()=>{
  const db=await createTestDatabase();try{
