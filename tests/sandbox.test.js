@@ -53,8 +53,8 @@ test('la API permite pedidos internos en capacitación sin abrir consultas opera
   const server = fs.readFileSync(require.resolve('../server/server.js'), 'utf8');
   const database = fs.readFileSync(require.resolve('../server/db.js'), 'utf8');
   assert.doesNotMatch(server, /\(\?:internal-orders\|search\\\/internal-orders/);
-  assert.match(server, /createInternalOrder\(db, await readJson\(request\), authenticated, workspace\)/);
-  assert.match(database, /createInternalOrder\(db, input, user, workspace = 'operational'\)/);
+  assert.match(server, /createInternalOrder\(db, await readJson\(request\), authenticated, workspace, currentState\)/);
+  assert.match(database, /createInternalOrder\(db, input, user, workspace = 'operational', accessState = null\)/);
   assert.match(database, /if \(workspace !== 'training'\) await rebuildMaterialized/);
 });
 

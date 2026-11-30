@@ -42,6 +42,8 @@
     window.lucide?.createIcons();
   }
   async function selectClient(client) {
+    const issue=window.BioClientReadiness.orderIssue(client,window.BioAccess?.getState?.().users||[]);
+    if(issue){toast(issue);return;}
     if (state.client && state.client.id !== client.id && state.items.length && !window.confirm('Cambiar de cliente eliminará las cotizaciones y partidas del borrador. ¿Deseas continuar?')) return;
     state.id = null; state.client = client; state.quotations = []; state.selected.clear(); state.items = []; state.conditionsAuto = ''; state.conditionsEdited = false; state.paymentEdited = false; $('#internalOrderClientSearch').value = ''; $('#internalOrderObservations').value = '';
     renderClients(); renderSelectedClient(); $('#internalOrderQuotationResults').innerHTML = '<p class="empty-state">Cargando cotizaciones del cliente…</p>'; renderLines();
@@ -172,6 +174,8 @@
     toast(destination === 'supplierOrdersView' ? `Pedido ${order.id} activado y enviado a propuestas de OC a proveedores.` : `Pedido ${order.id} activado y enviado al área de compras.`);
   }
   async function persist(activate = false, acceptanceReference = '') {
+    const issue=state.client&&window.BioClientReadiness.orderIssue(clients().find(client=>String(client.id)===String(state.client.id)),window.BioAccess?.getState?.().users||[]);
+    if(issue){toast(issue);return;}
     if (!state.client || !state.selected.size || !state.items.length) { toast('Selecciona cliente, al menos una cotización y una partida.'); return; }
     if (activate && !acceptanceReference.trim()) { toast('La activación requiere la referencia de aceptación del cliente.'); return; }
     const varianceAcknowledgement = confirmQuantityVariances(); if (varianceAcknowledgement === false) { toast('No se guardó el pedido; revisa las cantidades antes de continuar.'); return; }

@@ -91,7 +91,8 @@ test('C8-01: espera al generador de Excel y recalcula totales antiguos igual que
 
 test('C8-01: los filtros combinados limitan pantalla y Excel al pedido y cliente solicitados', async () => {
   const state = historicalFixture();
-  state['nexo-order-operations-v1'].requisitions.push({ id: 'PI-OTRO', type: 'customer_order', customerName: 'Otro cliente', responsible: 'Otra persona' });
+  state['nexo-order-operations-v1'].requisitions.push({ id: 'PI-OTRO', type: 'customer_order', customerName: 'Otro cliente', responsible: 'Administrador' });
+  state['nexo-commercial-orders'].push({id:'PI-OTRO',ownerName:'Otra persona'});
   const ui = reportUI(state);
   await ui.api.reportData();
   ui.elements.get('#internalOrdersOrder').value = 'PI-261102-0003';
@@ -114,6 +115,19 @@ test('C8-01: conserva IVA 16% y la separación de monedas en los demás pedidos'
   const multi = report.records.find(record => record.id === 'PI-MULTI');
   assert.equal(multi.currency, 'MULTI');
   assert.deepEqual(multi.financialTotals.map(row => [row.currency, row.taxAmount, row.total]), [['MXN', 16, 116], ['USD', 1.6, 11.6]]);
+});
+
+test('C8-03: Reportes y Excel atribuyen la venta al vendedor y separan al usuario que registró el pedido',async()=>{
+  const state=historicalFixture(),order=state['nexo-commercial-orders'][0];
+  Object.assign(order,{clientId:'C1',seller:'Administrador QA',createdBy:'Administrador QA'});
+  state['nexo-clients']=[{id:'C1',name:'Cliente QA',ownerId:'V1',ownerName:'Vendedor QA',ownerSellerNumber:'V-001'}];
+  state['nexo-access-v1']={users:[{id:'V1',name:'Vendedor QA',sellerNumber:'V-001',role:'seller',status:'active'}]};
+  state['nexo-order-operations-v1'].requisitions[0].responsible='Administrador QA';
+  const before=JSON.stringify(state),ui=reportUI(state),record=(await ui.api.reportData()).records[0];
+  assert.equal(record.seller,'V-001 · Vendedor QA');assert.equal(record.createdBy,'Administrador QA');
+  await ui.api.exportReport();const row=sheetRows(ui.workbook(),'Resumen pedidos')[0];
+  assert.equal(row.Vendedor,'V-001 · Vendedor QA');assert.equal(row['Registrado por'],'Administrador QA');
+  assert.equal(row.Total,491.74);assert.equal(JSON.stringify(state),before);
 });
 
 test('C8-01: la API de Operativo respeta el IVA de origen sin consultar catálogos masivos', async () => {

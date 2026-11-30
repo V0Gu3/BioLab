@@ -4,7 +4,7 @@ const { importSnapshot, saveState, readState, listResource, listAudit, listClien
 const { createTestDatabase } = require('./helpers/postgres');
 
 const fixture = () => ({
-  'nexo-access-v1': { version: 1, users: [{ id: 'USR-001', name: 'Administrador', email: 'admin@bio.local', role: 'administrator', status: 'active' }], audit: [{ id: 'ACL-1', type: 'user_created', at: '2026-08-30T10:00:00Z' }] },
+  'nexo-access-v1': { version: 1, users: [{id:'USR-SELLER',name:'Vendedor QA',sellerNumber:'V-001',role:'seller',status:'active',email:'seller@example.test'}, { id: 'USR-001', name: 'Administrador', email: 'admin@bio.local', role: 'administrator', status: 'active' }], audit: [{ id: 'ACL-1', type: 'user_created', at: '2026-08-30T10:00:00Z' }] },
   'nexo-products': [{ id: 1, number: '100001', sku: 'SKU-1', name: 'Reactivo', supplierId: 'PRV-1', unit: 'pieza', price: 120, currency: 'MXN', a1: 4, a2: 2 }],
   'nexo-suppliers': [{ id: 'PRV-1', code: 'PRV-1', name: 'Proveedor Uno' }],
   'nexo-product-supplier-relations': [{ id: 'PSR-1', productId: 1, supplierId: 'PRV-1', supplierSku: 'CAT-1', supplierDescription: 'Reactivo', purchaseUnit: 'pieza', purchasePrice: 100, currency: 'MXN', leadTimeDays: 3, minimumOrderQuantity: 1, active: true, preferred: true, createdBy: 'Administrador', createdAt: '2026-08-30T09:00:00Z', updatedBy: 'Administrador', updatedAt: '2026-08-30T09:00:00Z' }],
@@ -54,7 +54,7 @@ test('pedido interno conserva relaciones N:N y el origen de cada partida', async
   const db = await createTestDatabase();
   try {
     const state = fixture();
-    state['nexo-clients'] = [{ id: 'CLI-1', internalNumber: 'C-00001', name: 'Cliente Uno', ownerId: 'USR-001', ownerName: 'Administrador' }];
+    state['nexo-clients'] = [{ id: 'CLI-1', internalNumber: 'C-00001', name: 'Cliente Uno', ownerId: 'USR-SELLER', ownerName: 'Vendedor QA' }];
     state['nexo-sales-quotations'].push({ id: 'COT-260830-0002', clientId: 'CLI-1', client: 'Cliente Uno', status: 'sent', expiresAtISO: '2099-08-31T23:59:59.000Z', currency: 'MXN', paymentMethod: 'credit', creditDays: 30, paymentTerms: 'Crédito a 30 días.', pricePolicy: 'Precio sujeto a vigencia.', cancellationPolicy: 'No hay cancelación posterior a la aceptación.', items: [{ productId: 1, sku: 'SKU-1', name: 'Reactivo', quantity: 2, unitPrice: 120, currency: 'MXN' }] });
     await importSnapshot(db, state);
     const actor = { id: 'USR-001', name: 'Administrador', role: 'administrator' };
@@ -85,7 +85,7 @@ test('una cantidad distinta a la cotizada exige confirmación y conserva evidenc
   const db = await createTestDatabase();
   try {
     const state = fixture(), actor = { id: 'USR-001', name: 'Administrador', role: 'administrator' };
-    state['nexo-clients'] = [{ id: 'CLI-1', internalNumber: 'C-00001', name: 'Cliente Uno', ownerId: 'USR-001', ownerName: 'Administrador' }];
+    state['nexo-clients'] = [{ id: 'CLI-1', internalNumber: 'C-00001', name: 'Cliente Uno', ownerId: 'USR-SELLER', ownerName: 'Vendedor QA' }];
     state['nexo-sales-quotations'][0] = { ...state['nexo-sales-quotations'][0], clientId: 'CLI-1', expiresAtISO: '2099-08-31T23:59:59.000Z' };
     await importSnapshot(db, state);
     const input = { clientId: 'CLI-1', quotationIds: ['COT-260830-0001'], items: [{ productId: 1, sku: 'SKU-1', name: 'Reactivo', unit: 'pieza', quantity: 2, unitPrice: 120, currency: 'MXN', sources: [{ quotationId: 'COT-260830-0001', quotationLineNo: 1 }] }] };
@@ -101,7 +101,7 @@ test('pedido interno conserva IVA cero, precio a centavos y descuento monetario 
   const db = await createTestDatabase();
   try {
     const state = fixture(), actor = { id: 'USR-001', name: 'Administrador', role: 'administrator' };
-    state['nexo-clients'] = [{ id: 'CLI-CAD', internalNumber: 'C-00002', name: 'Cliente CAD', ownerId: 'USR-001', ownerName: 'Administrador' }];
+    state['nexo-clients'] = [{ id: 'CLI-CAD', internalNumber: 'C-00002', name: 'Cliente CAD', ownerId: 'USR-SELLER', ownerName: 'Vendedor QA' }];
     state['nexo-sales-quotations'] = [{ id: 'COT-261027-0002', clientId: 'CLI-CAD', client: 'Cliente CAD', status: 'sent', expiresAtISO: '2099-12-31T23:59:59.000Z', currency: 'CAD', taxRate: 0, subtotal: 501.74, discountTotal: 10, taxable: 491.74, taxAmount: 0, total: 491.74, totalsByCurrency: [{ currency: 'CAD', subtotal: 501.74, discountTotal: 10, taxable: 491.74, taxAmount: 0, total: 491.74 }], items: [{ productId: 1, sku: 'SKU-1', name: 'Reactivo', quantity: 1, unitPrice: 501.739, discountTotal: 10, currency: 'CAD' }] }];
     await importSnapshot(db, state);
     const order = await createInternalOrder(db, { clientId: 'CLI-CAD', quotationIds: ['COT-261027-0002'], items: [{ productId: 1, sku: 'SKU-1', name: 'Reactivo', unit: 'pieza', quantity: 1, unitPrice: 501.739, currency: 'CAD', sources: [{ quotationId: 'COT-261027-0002', quotationLineNo: 1 }] }] }, actor);
@@ -119,8 +119,8 @@ test('una cotización nueva sin clientId puede convertirse y una asociación exp
   try {
     const state = fixture(), actor = { id: 'USR-001', name: 'Administrador', role: 'administrator' };
     state['nexo-clients'] = [
-      { id: 'CLI-ANTERIOR', internalNumber: 'C-00005', name: 'QA Cliente C6', ownerId: 'USR-001', ownerName: 'Administrador' },
-      { id: 'CLI-C6', internalNumber: 'C-00006', name: 'QA Cliente C6', ownerId: 'USR-001', ownerName: 'Administrador' }
+      { id: 'CLI-ANTERIOR', internalNumber: 'C-00005', name: 'QA Cliente C6', ownerId: 'USR-SELLER', ownerName: 'Vendedor QA' },
+      { id: 'CLI-C6', internalNumber: 'C-00006', name: 'QA Cliente C6', ownerId: 'USR-SELLER', ownerName: 'Vendedor QA' }
     ];
     const base = { client: 'QA Cliente C6', status: 'sent', expiresAtISO: '2099-12-31T23:59:59.000Z', currency: 'MXN', taxRate: 16, items: [{ productId: 1, sku: 'SKU-1', name: 'Reactivo', quantity: 1, unitPrice: 100, discount: 10, currency: 'MXN' }] };
     state['nexo-sales-quotations'] = [{ ...base, id: 'COT-261110-0001' }, { ...base, id: 'COT-ASOCIADA-A-OTRO', clientId: 'CLI-ANTERIOR' }];
@@ -137,7 +137,7 @@ test('una cotización vencida no se ofrece ni permite crear o activar un pedido 
   const db = await createTestDatabase();
   try {
     const state = fixture(), actor = { id: 'USR-001', name: 'Administrador', role: 'administrator' };
-    state['nexo-clients'] = [{ id: 'CLI-1', internalNumber: 'C-00001', name: 'Cliente Uno', ownerId: 'USR-001', ownerName: 'Administrador' }];
+    state['nexo-clients'] = [{ id: 'CLI-1', internalNumber: 'C-00001', name: 'Cliente Uno', ownerId: 'USR-SELLER', ownerName: 'Vendedor QA' }];
     state['nexo-sales-quotations'][0] = { ...state['nexo-sales-quotations'][0], clientId: 'CLI-1', expiresAtISO: '2099-08-31T23:59:59.000Z' };
     state['nexo-sales-quotations'].push({ ...state['nexo-sales-quotations'][0], id: 'COT-VENCIDA', status: 'sent', expiresAtISO: '2025-01-01T23:59:59.000Z' });
     await importSnapshot(db, state);
@@ -156,7 +156,8 @@ test('dos cotizaciones en monedas distintas y una partida manual conservan impor
   try {
     const actor = { id: 'USR-001', name: 'Administrador', role: 'administrator' };
     const state = fixture();
-    state['nexo-clients'] = [{ id: 'CLI-MULTI', name: 'QA Multimoneda' }];
+    await saveState(db,'nexo-access-v1',state['nexo-access-v1'],actor.name,actor.id);
+    state['nexo-clients'] = [{ id: 'CLI-MULTI', name: 'QA Multimoneda',ownerId:'USR-SELLER',ownerName:'Vendedor QA' }];
     state['nexo-sales-quotations'] = [
       { id: 'COT-QA-MXN', clientId: 'CLI-MULTI', client: 'QA Multimoneda', status: 'sent', taxRate: 16, currency: 'MXN', expiresAtISO: '2099-12-31', items: [{ productId: 1, quantity: 2, unitPrice: 100, discount: 10, currency: 'MXN' }] },
       { id: 'COT-QA-USD', clientId: 'CLI-MULTI', client: 'QA Multimoneda', status: 'sent', taxRate: 0, currency: 'USD', expiresAtISO: '2099-12-31', items: [{ productId: 1, quantity: 1, unitPrice: 84.27, currency: 'USD' }] }
@@ -184,7 +185,8 @@ test('pedidos internos de capacitación se guardan aislados y no materializan la
   const db = await createTestDatabase();
   try {
     const training = fixture();
-    training['nexo-clients'] = [{ id: 'CLI-TRAIN', internalNumber: 'C-T0001', name: 'Cliente capacitación', ownerId: 'USR-001', ownerName: 'Administrador' }];
+    await saveState(db,'nexo-access-v1',training['nexo-access-v1'],'Administrador','USR-001');
+    training['nexo-clients'] = [{ id: 'CLI-TRAIN', internalNumber: 'C-T0001', name: 'Cliente capacitación', ownerId: 'USR-SELLER', ownerName: 'Vendedor QA' }];
     training['nexo-sales-quotations'] = [{ id: 'COT-TRAIN-1', clientId: 'CLI-TRAIN', client: 'Cliente capacitación', status: 'sent', currency: 'MXN', items: [{ productId: 1, sku: 'SKU-1', name: 'Reactivo', quantity: 1, unitPrice: 120, currency: 'MXN' }] }];
     for (const [key, value] of Object.entries(training)) if (key !== 'nexo-access-v1') await saveState(db, key, value, 'Administrador', 'USR-001', 'training');
     const actor = { id: 'USR-001', name: 'Administrador', role: 'administrator' };

@@ -4,9 +4,9 @@ const { jsPDF } = require('jspdf');
 const money = require('../../commercial-money');
 const docs = require('../../flow-documents');
 
-async function renderQuotation(quotation, preview = false) {
+async function renderQuotation(quotation, preview = false, {clients = [], users = []} = {}) {
   const source = fs.readFileSync(require.resolve('../../app.js'), 'utf8');
-  const start = source.indexOf('async function downloadSalesQuotationV2(');
+  const start = source.indexOf('function documentSellerIdentity(');
   const end = source.indexOf('\nfunction downloadQuotationExcel(', start);
   const calls = []; let document, filename, presented = false;
   function PDF(options) {
@@ -17,7 +17,7 @@ async function renderQuotation(quotation, preview = false) {
     return document;
   }
   const context = vm.createContext({
-    window: { jspdf: { jsPDF: PDF }, BioCommercialMoney: money, BioFlowDocs: { drawHeader: docs.drawHeader, present(doc, options) { presented = true; filename = options.filename; } } },
+    window: { jspdf: { jsPDF: PDF }, BioClientReadiness: require('../../client-readiness'), BioAccess:{getState:()=>({users})}, BioCommercialMoney: money, BioFlowDocs: { drawHeader: docs.drawHeader, present(doc, options) { presented = true; filename = options.filename; } } }, clients,
     BRAND: {name:'PROBIOLAB', documentName:'PROBIOLAB', documentSubtitle:'Documento comercial'},
     quotationIssuer: quotation.issuer || {},
     loadQuotationDocumentLogo: async () => 'data:image/png;base64,' + fs.readFileSync(require.resolve('../../assets/probiolab-logo-print-transparent.png')).toString('base64'),
@@ -31,11 +31,11 @@ async function renderQuotation(quotation, preview = false) {
   await context.downloadSalesQuotationV2(quotation,preview);
   return { document, calls, filename, presented };
 }
-function renderQuotationExcel(quotation) {
+function renderQuotationExcel(quotation, {clients = [], users = []} = {}) {
   const source = fs.readFileSync(require.resolve('../../app.js'), 'utf8'), start = source.lastIndexOf('function downloadQuotationExcel('), end = source.indexOf("\nconst OPERATION_FEEDBACK_KEY",start);
   const XLSX = require('xlsx-js-style'); let workbook;
   const excel = {...XLSX, write(book,options) { const bytes=XLSX.write(book,options); workbook=XLSX.read(bytes,{type:'array'}); return bytes; }};
-  const context = vm.createContext({window:{BioCommercialMoney:money,XLSX:excel},XLSX:excel,BRAND:{name:"PROBIOLAB",documentName:"PROBIOLAB"},quotationIssuer:quotation.issuer||{},storedQuotationTotals:record=>money.snapshot(record).totalsByCurrency,quotationFxSummary:()=>'',Blob,URL:{createObjectURL:()=> 'blob:test-only',revokeObjectURL(){}},document:{body:{append(){}},createElement:()=>({style:{},click(){},remove(){}})},setTimeout(){},showToast(){}});
+  const context = vm.createContext({window:{BioCommercialMoney:money,XLSX:excel},XLSX:excel,BRAND:{name:"PROBIOLAB",documentName:"PROBIOLAB"},quotationIssuer:quotation.issuer||{},documentSellerIdentity:record=>require('../../client-readiness').identity(record,clients,users),storedQuotationTotals:record=>money.snapshot(record).totalsByCurrency,quotationFxSummary:()=>'',Blob,URL:{createObjectURL:()=> 'blob:test-only',revokeObjectURL(){}},document:{body:{append(){}},createElement:()=>({style:{},click(){},remove(){}})},setTimeout(){},showToast(){}});
   if(start<0||end<0)throw Error('Generador de Excel no encontrado');
   vm.runInContext(source.slice(start,end),context);context.downloadQuotationExcel(quotation);
   return workbook;

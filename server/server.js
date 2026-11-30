@@ -590,12 +590,12 @@ async function createApp(options = {}) {
         const currentState = await readPermissionState(db), workspace = requestedWorkspace(request);
         if (!can(authenticated, currentState, 'client_order_manage') || !can(authenticated, currentState, 'quotation_view')) return sendJson(response, 403, { ok: false, error: 'Tu perfil no tiene permiso para preparar pedidos internos.' });
         const clientId = pathname.slice('/api/internal-orders/clients/'.length, -'/quotations'.length);
-        return sendJson(response, 200, { ok: true, data: await listClientQuotations(db, clientId, authenticated, workspace) });
+        return sendJson(response, 200, { ok: true, data: await listClientQuotations(db, clientId, authenticated, workspace, currentState) });
       }
       if (request.method === 'POST' && pathname === '/api/internal-orders') {
         const currentState = await readPermissionState(db), workspace = requestedWorkspace(request);
         if (!can(authenticated, currentState, 'client_order_manage')) return sendJson(response, 403, { ok: false, error: 'Tu perfil no tiene permiso para crear pedidos internos.' });
-        return sendJson(response, 201, { ok: true, data: await createInternalOrder(db, await readJson(request), authenticated, workspace) });
+        return sendJson(response, 201, { ok: true, data: await createInternalOrder(db, await readJson(request), authenticated, workspace, currentState) });
       }
       if (request.method === 'PUT' && /^\/api\/internal-orders\/[^/]+$/.test(pathname)) {
         const currentState = await readPermissionState(db), workspace = requestedWorkspace(request);
