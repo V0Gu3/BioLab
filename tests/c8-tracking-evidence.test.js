@@ -6,7 +6,7 @@ const incidents=[['evidencia_avance_c7.png','TRACK-1795532441093-1795532441093-0
 function dossierUI(audits){
   const elements=new Map(),q=selector=>{if(!elements.has(selector))elements.set(selector,{showModal(){}});return elements.get(selector)};
   const data={lines:[],supplierLinks:[],supplierOrders:[],receipts:[],movements:[],shipments:[],supplierInvoices:[],customerInvoices:[],audits,progress:{delivered:0,overDelivered:0},authorized:1,percent:0,currency:'MXN'};
-  const request={id:'PI-QA',status:'confirmed',customerName:'Cliente QA'},context=vm.createContext({q,store:{requisitions:[request],inventoryReservations:[]},activeRequestId:null,activeDossierTab:'documents',processedOperationNotice:null,dossierData:()=>data,quotations:()=>[],commercialOrders:()=>[],core:{numberValue:Number,STATUS_LABELS:{}},escapeHtml:esc,dossierMoney:String,dossierDate:String,formatDate:String,auditActionLabel:()=> 'Incidencia registrada',requestStatusClass:()=>'',can:()=>true,window:{lucide:{createIcons(){}}}});
+  const request={id:'PI-QA',status:'confirmed',customerName:'Cliente QA'},context=vm.createContext({q,store:{requisitions:[request],inventoryReservations:[]},activeRequestId:null,activeDossierTab:'documents',processedOperationNotice:null,dossierData:()=>data,quotations:()=>[],commercialOrders:()=>[],core:{numberValue:Number,STATUS_LABELS:{}},escapeHtml:esc,dossierMoney:String,dossierTotalsLabel:(totals,value,currency)=>totals.length?totals.map(row=>row.currency+' '+row.total).join(' · '):currency+' '+value,dossierDate:String,formatDate:String,auditActionLabel:()=> 'Incidencia registrada',requestStatusClass:()=>'',can:()=>true,window:{lucide:{createIcons(){}}}});
   const start=source.indexOf('  const dossierTab ='),end=source.indexOf('  function renderSellerOrderTrace',start);
   vm.runInContext(source.slice(start,end),context);return {context,elements};
 }
@@ -24,7 +24,7 @@ test('C8-05: Documentos y línea de tiempo muestran las evidencias históricas y
 
 test('C8-05: el expediente encuentra incidencias por referencia aunque cambie el identificador de la partida',()=>{
   const store={orderLines:[{id:'LINE-NEW',requisitionId:'PI-QA'}],supplierOrderLines:[],supplierOrders:[],receipts:[],inventoryMovements:[],shipments:[],supplierInvoices:[],customerInvoices:[],auditLog:[...incidents,{id:'OTHER',entityId:'OTHER-LINE',reference:'PI-OTRO',action:'tracking_incident',evidence:[{name:'Ajeno.png'}]}]};
-  const context=vm.createContext({store,financialRequestLines:()=>store.orderLines,window:{BioReceiptPresentation:require('../receipt-presentation')},requestProgress:()=>({requested:1,delivered:0}),dossierCurrency:()=> 'MXN'});
+  const context=vm.createContext({store,financialRequestLines:()=>store.orderLines,window:{BioReceiptPresentation:require('../receipt-presentation')},requestProgress:()=>({requested:1,delivered:0}),dossierCurrency:()=> 'MXN',dossierFinancialTotals:()=>[{currency:'MXN',total:100}]});
   vm.runInContext(source.slice(source.indexOf('  function dossierData('),source.indexOf('  const dossierTab =')),context);
   assert.deepEqual(Array.from(context.dossierData({id:'PI-QA'}).audits,event=>event.id),['AUD-1','AUD-0']);
 });
