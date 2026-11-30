@@ -10,11 +10,29 @@
     const raw = text(value), dateOnly = raw.match(/^(\d{4})-(\d{2})-(\d{2})$/);
     if (dateOnly) return { date: `${dateOnly[3]}/${dateOnly[2]}/${dateOnly[1]}`, time: 'Sin hora' };
     const parsed = new Date(raw); if (Number.isNaN(parsed.getTime()) || parsed.getFullYear() <= 1970) return { date: 'Registro histórico', time: 'Sin fecha exacta' };
-    return { date: parsed.toLocaleDateString('es-MX', { timeZone: 'America/Mexico_City' }), time: parsed.toLocaleTimeString('es-MX', { timeZone: 'America/Mexico_City', hour: '2-digit', minute: '2-digit' }) };
+    return { date: parsed.toLocaleDateString('es-MX', { timeZone: 'America/Mexico_City' }), time: parsed.toLocaleTimeString('es-MX', { timeZone: 'America/Mexico_City', hour: '2-digit', minute: '2-digit', second:'2-digit' }) };
   };
   const labels = { document: 'Documento', movement: 'Movimiento', operation: 'Operación', currency: 'Divisas', access: 'Acceso' };
   const icons = { document: 'file-check-2', movement: 'arrow-right-left', operation: 'workflow', currency: 'landmark', access: 'key-round' };
   let visible = [], auditPage = 1;
+  let permanentHistory=[],historyTimer,historySequence=0;
+  const workspace=()=>root.__BIO_TRAINING__===true?'training':'operational';
+  function historyStatus(message){const status=q('#auditPermanentStatus');if(status)status.textContent=message;}
+  async function refreshQuotationHistory(){
+    if(!root.BioAccess?.can('audit')||!root.fetch||root.location?.hash!=='#auditoria')return;
+    const request=++historySequence,space=workspace(),params=new URLSearchParams();
+    [['q','auditSearch'],['from','auditDateFrom'],['to','auditDateTo']].forEach(([key,id])=>{const value=q(`#${id}`)?.value;if(value)params.set(key,value);});
+    historyStatus('Consultando bajas en la auditoría permanente…');
+    try{
+      const response=await root.fetch(`/api/audit/quotation-history?${params}`,{credentials:'same-origin',headers:{'X-Bio-Workspace':space}}),body=await response.json();
+      if(!response.ok)throw Error(body.error||'No fue posible consultar las bajas permanentes.');
+      if(request!==historySequence||workspace()!==space)return;
+      permanentHistory=body.records||[];
+      historyStatus(`${space==='training'?'Pruebas':'Operativo'} · ${body.truncated?'Últimas 200 bajas; usa el folio o las fechas para consultar registros anteriores.':`${permanentHistory.length} bajas verificadas en el servidor.`} Horario de Ciudad de México.`);
+      render();
+    }catch(error){if(request===historySequence){permanentHistory=[];historyStatus(`No fue posible verificar la auditoría permanente: ${error.message}`);render();}}
+  }
+  function queueQuotationHistory(){root.clearTimeout?.(historyTimer);historyTimer=root.setTimeout?.(()=>refreshQuotationHistory(),300);}
   const pageSize = () => Math.max(1, Number(q('#auditPageSize')?.value || 25));
 
   const record = (category, origin, item, options = {}) => ({
@@ -40,7 +58,10 @@
       ['nexo-price-loads', 'Listas de precios', 'Comprobante de carga de precios', 'price_load']
     ];
     documentSources.forEach(([key, origin, title, kind]) => (read(key, []) || []).forEach(item => rows.push(record('document', origin, item, { title, reference: item.quotationId || item.supplierName || item.movementId, detail: item.client || item.fileName || item.productName || item.status, downloadKind: kind }))));
-    (read('nexo-sales-quotations',[])||[]).forEach(quotation=>(quotation.statusHistory||[]).filter(event=>event.status==='cancelled').forEach((event,index)=>rows.push(record('document','Cotizaciones',{...event,id:`quotation-cancelled:${quotation.id}:${index}`},{title:'Cotización cancelada',reference:quotation.id,user:event.by,detail:event.reason||'Motivo histórico no registrado',downloadKind:'quotation',downloadId:quotation.id}))));
+    const verifiedHistory=permanentHistory.filter(event=>event.workspace===workspace());
+    const verifiedCancellations=new Set(verifiedHistory.filter(event=>event.eventType==='quotation_cancelled').map(event=>event.quotationId));
+    (read('nexo-sales-quotations',[])||[]).filter(quotation=>!verifiedCancellations.has(quotation.id)).forEach(quotation=>(quotation.statusHistory||[]).filter(event=>event.status==='cancelled').forEach((event,index)=>rows.push(record('document','Cotizaciones',{...event,id:`quotation-cancelled:${quotation.id}:${index}`},{title:'Cotización cancelada',reference:quotation.id,user:event.by,detail:event.reason||'Motivo histórico no registrado',downloadKind:'quotation',downloadId:quotation.id}))));
+    verifiedHistory.forEach(event=>rows.push(record('document',`Auditoría permanente · ${event.workspace==='training'?'Pruebas':'Operativo'}`,{id:event.id,at:event.occurredAt},{title:event.eventType==='quotation_cancelled'?'Cotización cancelada':'Cotización eliminada por restablecimiento',reference:event.quotationId,user:[event.actorName,event.actorId].filter(Boolean).join(' · '),detail:event.reason||'Motivo no registrado'})));
     const operationalDocuments = [
       ['supplierOrders', 'OC a proveedores', 'Orden de compra a proveedor', 'supplier_order'],
       ['supplierInvoices', 'Facturas de proveedor', 'Factura de proveedor', 'generic_document'],
@@ -57,7 +78,8 @@
 
   function filtered(rows = collect()) {
     const term = text(q('#auditSearch')?.value).toLocaleLowerCase('es-MX'), category = q('#auditCategory')?.value || '', from = q('#auditDateFrom')?.value || '', to = q('#auditDateTo')?.value || '';
-    return rows.filter(item => (!category || item.category === category) && (!from || text(item.at).slice(0, 10) >= from) && (!to || text(item.at).slice(0, 10) <= to) && (!term || [item.id, item.title, item.origin, item.reference, item.user, item.detail].some(value => text(value).toLocaleLowerCase('es-MX').includes(term))));
+    const day=value=>/^\d{4}-\d{2}-\d{2}$/.test(text(value))?text(value):Number.isNaN(new Date(value).getTime())?'':new Date(value).toLocaleDateString('en-CA',{timeZone:'America/Mexico_City',year:'numeric',month:'2-digit',day:'2-digit'});
+    return rows.filter(item => (!category || item.category === category) && (!from || day(item.at) >= from) && (!to || day(item.at) <= to) && (!term || [item.id, item.title, item.origin, item.reference, item.user, item.detail].some(value => text(value).toLocaleLowerCase('es-MX').includes(term))));
   }
 
   function paginate(rows, requestedPage = 1, requestedSize = 25) {
@@ -105,10 +127,11 @@
 
   q('#auditList')?.addEventListener('click', event => { const button = event.target.closest('[data-audit-download]'); if (button) download(visible.find(item => item.id === button.dataset.auditDownload)); });
   [['auditTotal', ''], ['auditDocuments', 'document'], ['auditMovements', 'movement'], ['auditUsers', 'access']].forEach(([id, category]) => { const card = q(`#${id}`)?.closest('article'); if (!card) return; card.classList.add('interactive-summary'); card.tabIndex = 0; card.setAttribute('role', 'button'); card.addEventListener('click', () => { q('#auditCategory').value = category; render(true); q('#auditList').scrollIntoView({ behavior: 'smooth', block: 'start' }); }); card.addEventListener('keydown', event => { if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); card.click(); } }); });
-  ['auditSearch', 'auditDateFrom', 'auditDateTo'].forEach(id => q(`#${id}`)?.addEventListener('input', () => render(true))); q('#auditCategory')?.addEventListener('change', () => render(true)); q('#auditPageSize')?.addEventListener('change', () => render(true));
+  ['auditSearch', 'auditDateFrom', 'auditDateTo'].forEach(id => q(`#${id}`)?.addEventListener('input', () => {render(true);queueQuotationHistory();})); q('#auditCategory')?.addEventListener('change', () => render(true)); q('#auditPageSize')?.addEventListener('change', () => render(true));
   q('#auditPrevious')?.addEventListener('click', () => { if (auditPage > 1) { auditPage -= 1; render(); q('#auditList').scrollIntoView({ behavior: 'smooth', block: 'start' }); } });
   q('#auditNext')?.addEventListener('click', () => { if (auditPage * pageSize() < visible.length) { auditPage += 1; render(); q('#auditList').scrollIntoView({ behavior: 'smooth', block: 'start' }); } });
-  q('#auditReset')?.addEventListener('click', () => { ['auditSearch', 'auditCategory', 'auditDateFrom', 'auditDateTo'].forEach(id => { q(`#${id}`).value = ''; }); render(true); });
+  q('#auditReset')?.addEventListener('click', () => { ['auditSearch', 'auditCategory', 'auditDateFrom', 'auditDateTo'].forEach(id => { q(`#${id}`).value = ''; }); render(true);queueQuotationHistory(); });
   q('#exportAudit')?.addEventListener('click', exportCsv); root.document?.querySelectorAll('[data-view="auditView"]').forEach(link => link.addEventListener('click', render)); root.addEventListener?.('bio:access-changed', render); root.addEventListener?.('bio:fx-changed', render);
-  root.BioAudit = { collect, paginate, render, exportCsv, preview: id => download(collect().find(item => item.id === id), true) }; render();
+  root.addEventListener?.('hashchange',()=>{if(root.location?.hash==='#auditoria')refreshQuotationHistory();});
+  root.BioAudit = { collect, paginate, render, exportCsv, refreshQuotationHistory, preview: id => download(collect().find(item => item.id === id), true) }; render();refreshQuotationHistory();
 })(window);

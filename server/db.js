@@ -613,6 +613,16 @@ async function listResource(db, resource) {
   const { rows } = await db.query(`SELECT payload_json FROM ${table} ORDER BY updated_at DESC`); return rows.map(row => parseJson(row.payload_json));
 }
 
+async function listQuotationHistory(db, workspace = 'operational', filters = {}) {
+  const values=[workspace],clauses=["event_type IN ('quotation_cancelled','quotation_removed_by_reset')","detail_json->>'workspace'=$1"];
+  const search=String(filters.query||'').trim().toLowerCase();
+  if(search){values.push(`%${search}%`);clauses.push(`(LOWER(entity_id) LIKE $${values.length} OR LOWER(actor_name) LIKE $${values.length} OR LOWER(detail_json->>'reason') LIKE $${values.length})`);}
+  if(/^\d{4}-\d{2}-\d{2}$/.test(String(filters.from||''))){values.push(`${filters.from}T00:00:00-06:00`);clauses.push(`occurred_at >= $${values.length}`);}
+  if(/^\d{4}-\d{2}-\d{2}$/.test(String(filters.to||''))){const end=new Date(`${filters.to}T00:00:00-06:00`);end.setUTCDate(end.getUTCDate()+1);values.push(end.toISOString());clauses.push(`occurred_at < $${values.length}`);}
+  const {rows}=await db.query(`SELECT id,event_type,entity_id,actor_id,actor_name,occurred_at,detail_json->>'reason' AS reason FROM audit_ledger WHERE ${clauses.join(' AND ')} ORDER BY occurred_at DESC,id DESC LIMIT 201`,values);
+  return {workspace,truncated:rows.length>200,records:rows.slice(0,200).map(row=>({id:row.id,eventType:row.event_type,quotationId:row.entity_id,actorId:row.actor_id,actorName:row.actor_name,occurredAt:row.occurred_at,reason:row.reason,workspace}))};
+}
+
 async function listAudit(db, limit = 500) {
   const safeLimit = Math.max(1, Math.min(5000, Number(limit) || 500));
   const [legacy, ledger] = await Promise.all([db.query('SELECT * FROM audit_events ORDER BY occurred_at DESC LIMIT $1', [safeLimit]), db.query('SELECT * FROM audit_ledger ORDER BY occurred_at DESC LIMIT $1', [safeLimit])]);
@@ -824,4 +834,4 @@ async function decideApproval(db, id, decision, reviewer) {
   });
 }
 
-module.exports = { STATE_KEYS, openDatabase, readState, readStateKeys, stateEgressDiagnostics, saveState, saveStates, importSnapshot, resetOperationalData, emptyTrainingState, listResource, listAudit, rebuildMaterialized, createApproval, listApprovals, decideApproval, executiveDashboard, operationalAlerts, listClientQuotations, createInternalOrder, updateInternalOrder, activateInternalOrder };
+module.exports = { STATE_KEYS, openDatabase, readState, readStateKeys, stateEgressDiagnostics, saveState, saveStates, importSnapshot, resetOperationalData, emptyTrainingState, listResource, listAudit, listQuotationHistory, rebuildMaterialized, createApproval, listApprovals, decideApproval, executiveDashboard, operationalAlerts, listClientQuotations, createInternalOrder, updateInternalOrder, activateInternalOrder };

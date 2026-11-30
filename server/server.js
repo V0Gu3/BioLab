@@ -5,7 +5,7 @@ const path = require('node:path');
 const crypto = require('node:crypto');
 const inventoryProof = require('../inventory-proof');
 const clientReadiness = require('../client-readiness');
-const { openDatabase, readState, readStateKeys, stateEgressDiagnostics, saveState, saveStates, importSnapshot, resetOperationalData, emptyTrainingState, listResource, listAudit, createApproval, listApprovals, decideApproval, executiveDashboard, operationalAlerts, listClientQuotations, createInternalOrder, updateInternalOrder, activateInternalOrder, STATE_KEYS } = require('./db');
+const { openDatabase, readState, readStateKeys, stateEgressDiagnostics, saveState, saveStates, importSnapshot, resetOperationalData, emptyTrainingState, listResource, listAudit, listQuotationHistory, createApproval, listApprovals, decideApproval, executiveDashboard, operationalAlerts, listClientQuotations, createInternalOrder, updateInternalOrder, activateInternalOrder, STATE_KEYS } = require('./db');
 const { assess: assessQuotationConversion } = require('../quotation-conversion');
 const { currentUser, login, createSessionForUser, setupReady, setupAdministrator, setPassword, sessionCookie, clearSession, clearUserSessions, verifyUserPassword } = require('./auth');
 const { registrationOptions, verifyRegistration, authenticationOptions, verifyAuthentication, hasPasskey } = require('./passkeys');
@@ -564,6 +564,12 @@ async function createApp(options = {}) {
       if (request.method === 'POST' && pathname === '/api/quotation-conversion/validate') {
         const body = await readJson(request), assessment = assessQuotationConversion(body.quotation, { canConvert: body.canConvert !== false, now: body.now ? new Date(body.now) : new Date() });
         return sendJson(response, assessment.ok ? 200 : 422, { ok: assessment.ok, assessment });
+      }
+      if (request.method === 'GET' && pathname === '/api/audit/quotation-history') {
+        const state=await readPermissionState(db);
+        if(!can(authenticated,state,'audit'))return sendJson(response,403,{ok:false,error:'Tu perfil no tiene permiso para consultar auditoría.'});
+        const data=await listQuotationHistory(db,requestedWorkspace(request),{query:url.searchParams.get('q'),from:url.searchParams.get('from'),to:url.searchParams.get('to')});
+        return sendJson(response,200,{ok:true,...data});
       }
       if (request.method === 'GET' && pathname === '/api/audit') {
         const currentState = await readPermissionState(db); if (!can(authenticated, currentState, 'audit')) return sendJson(response, 403, { ok: false, error: 'Tu perfil no tiene permiso para consultar auditoría.' });

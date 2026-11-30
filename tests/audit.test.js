@@ -3,10 +3,10 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const vm = require('node:vm');
 
-function loadAudit(seed, allowed = true) {
+function loadAudit(seed, allowed = true, options = {}) {
   const values = new Map(Object.entries(seed).map(([key, value]) => [key, JSON.stringify(value)]));
-  const window = { localStorage: { getItem: key => values.get(key) ?? null }, BioAccess: { can: permission => permission === 'audit' && allowed }, addEventListener() {} };
-  const context = { window, URL, Blob, console };
+  const window = { localStorage: { getItem: key => values.get(key) ?? null }, BioAccess: { can: permission => permission === 'audit' && allowed }, addEventListener() {},...options };
+  const context = { window, URL, URLSearchParams, Blob, console };
   vm.runInNewContext(fs.readFileSync(require.resolve('../audit.js'), 'utf8'), context);
   return window.BioAudit;
 }
@@ -36,6 +36,17 @@ test('C8-04: Auditoría conserva una fila por cancelación con folio, motivo y r
   const audit=loadAudit({'nexo-sales-quotations':[{id:'COT-QA',status:'cancelled',createdAtISO:'2026-11-30T12:00:00Z',statusHistory:[{status:'cancelled',at:'2026-11-30T13:00:00Z',by:'Usuario QA',reason:'Motivo de cancelación QA'}]}]});
   const row=audit.collect().find(row=>row.title==='Cotización cancelada');
   assert.equal(row.reference,'COT-QA');assert.equal(row.user,'Usuario QA');assert.equal(row.detail,'Motivo de cancelación QA');assert.equal(row.downloadId,'COT-QA');
+});
+
+test('C8-04: la vista consulta la identidad autenticada y conserva bajas sin documento, aisladas por espacio',async()=>{
+  const location={hash:'#panel'},requests=[];
+  const audit=loadAudit({'nexo-sales-quotations':[{id:'COT-QA',status:'cancelled',statusHistory:[{status:'cancelled',by:'Nombre de la copia local',reason:'Motivo local'}]}]},true,{__BIO_TRAINING__:true,location,fetch:async(url,options)=>{requests.push({url,options});return {ok:true,json:async()=>({records:[{id:'IMM-1',quotationId:'COT-QA',eventType:'quotation_cancelled',actorName:'Usuario autenticado',actorId:'QA1',occurredAt:'2026-12-01T04:00:00Z',reason:'Motivo verificado',workspace:'training'},{id:'IMM-2',quotationId:'COT-BORRADA',eventType:'quotation_removed_by_reset',actorName:'Desarrollo',actorId:'DEV1',occurredAt:'2026-11-30T15:00:00Z',reason:'Restablecimiento autorizado',workspace:'training'},{id:'OTRO',quotationId:'COT-OPERATIVO',eventType:'quotation_cancelled',workspace:'operational'}]})};}});
+  assert.equal(requests.length,0);location.hash='#auditoria';await audit.refreshQuotationHistory();
+  assert.equal(requests.length,1);assert.equal(requests[0].options.headers['X-Bio-Workspace'],'training');
+  const rows=audit.collect(),cancelled=rows.filter(row=>row.title==='Cotización cancelada');
+  assert.equal(cancelled.length,1);assert.equal(cancelled[0].user,'Usuario autenticado · QA1');assert.equal(cancelled[0].detail,'Motivo verificado');
+  assert.ok(rows.some(row=>row.reference==='COT-BORRADA'&&row.user==='Desarrollo · DEV1'));
+  assert.ok(!rows.some(row=>row.reference==='COT-OPERATIVO'));
 });
 
 test('separa cambios de catálogo de movimientos físicos y evita duplicados por folio',()=>{
