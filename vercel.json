@@ -8,6 +8,7 @@
     "api/fx/dof-usd.js": { "maxDuration": 30 }
   },
   "rewrites": [
+    { "source": "/api/catalog/product-number", "destination": "/api/internal-orders-handler?__forward_path=catalog/product-number" },
     { "source": "/favicon.ico", "destination": "/assets/probiolab-logo-transparent.png" },
     { "source": "/api/system/reset", "destination": "/api/auth/login?__system=reset" },
     { "source": "/api/auth/passkey/login/options", "destination": "/api/auth/login?__passkey=login-options" },

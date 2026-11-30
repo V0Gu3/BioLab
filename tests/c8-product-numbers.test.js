@@ -67,6 +67,7 @@ test('C8-07: movimientos y ediciones de un producto activo conservan la identida
 });
 
 test('C8-07: la propuesta exige sesión y permiso, respeta el espacio y responde solo con la numeración',async()=>{
+ assert.equal(require('../vercel.json').rewrites.find(route=>route.source==='/api/catalog/product-number')?.destination,'/api/internal-orders-handler?__forward_path=catalog/product-number');
  const db=await createTestDatabase();let server;try{
   const admin={id:'ADMIN',name:'Admin QA',email:'numbers@example.test',role:'administrator',status:'active'},seller={id:'SELLER',name:'Vendedor QA',email:'seller-numbers@example.test',role:'seller',status:'active'};
   await saveState(db,'nexo-access-v1',{users:[admin,seller]});
