@@ -3,7 +3,7 @@ const { renderQuotation, renderQuotationExcel } = require('./helpers/quotation-p
 const money = require('../commercial-money');
 function quote(items,taxRate=16) { return {id:'COT-QA-C8-02',client:'Cliente QA',createdAt:'2026-11-30',taxRate,currency:'MXN',validityDays:30,items:items.map(item=>({name:'Producto QA',quantity:1,currency:'MXN',...item}))}; }
 const amounts = result => result.calls.filter(call => call.x===190 && typeof call.value==='string' && call.value!=='IMPORTE').map(call=>call.value);
-const format = (value,currency='MXN') => new Intl.NumberFormat('es-MX',{style:'currency',currency,maximumFractionDigits:2}).format(value);
+const format = (value,currency='MXN') => new Intl.NumberFormat('es-MX',{style:'currency',currency,currencyDisplay:'code',maximumFractionDigits:2}).format(value).replace(/\u00a0/g,' ');
 
 test('C8-02: el PDF muestra importes sin IVA que suman el subtotal de las dos partidas reportadas',async()=>{
   const input=quote([{unitPrice:705.15},{unitPrice:4392.84}]),before=JSON.stringify(input);

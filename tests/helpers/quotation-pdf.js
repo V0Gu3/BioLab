@@ -22,7 +22,7 @@ async function renderQuotation(quotation, preview = false, {clients = [], users 
     BRAND: {name:'PROBIOLAB', documentName:'PROBIOLAB', documentSubtitle:'Documento comercial'},
     quotationIssuer: quotation.issuer || {},
     loadQuotationDocumentLogo: async () => 'data:image/png;base64,' + fs.readFileSync(require.resolve('../../assets/probiolab-logo-print-transparent.png')).toString('base64'),
-    money: (value,currency) => new Intl.NumberFormat('es-MX',{style:'currency',currency,maximumFractionDigits:2}).format(value),
+    money: (value,currency) => new Intl.NumberFormat('es-MX',{style:'currency',currency,currencyDisplay:'code',maximumFractionDigits:2}).format(value).replace(/\u00a0/g,' '),
     storedQuotationTotals: record => money.snapshot(record).totalsByCurrency,
     quotationFxSummary,
     showToast: message => {throw Error(message);}

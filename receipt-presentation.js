@@ -24,5 +24,6 @@
     return [...groups.values()];
   }
   function auditScopeLabel(entry){const count=(entry.relatedLineIds||[]).length;return count>1?`${count} partidas vinculadas · ${(entry.eventIds||[]).length} registros de auditoría`:'';}
-  return {reference,summary,details,scope,auditEntries,auditScopeLabel,filename};
+  function folioLabel(receipt){return [receipt.folio,receipt.reference,receipt.supplierRemission,receipt.supplierInvoiceReference].map(value=>String(value||'').trim()).find(value=>value&&!filename(value)&&!/^RECEIPT-?\d+$/i.test(value))||'Folio del proveedor no capturado (registro histórico)';}
+  return {reference,summary,details,scope,auditEntries,auditScopeLabel,folioLabel,filename};
 });

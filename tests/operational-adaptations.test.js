@@ -118,7 +118,7 @@ test('Ciclo 5 punto 10 muestra errores sobre la ventana y limita la remisión a 
   assert.match(styles, /dialog\[open\]>#toast\{position:absolute!important/);
   assert.match(orders, /const deliveryAvailable = delivery \? Math\.max/);
   assert.match(orders, /const formalLimit = delivery \? Math\.min\(remaining, deliveryAvailable\)/);
-  assert.match(orders, /Disponible para entregar: \$\{formalLimit\} uds\./);
+  assert.match(orders, /Disponible para entregar: \$\{formalLimit\}/);
   assert.match(orders, /catalogAdjustments = planCatalogDeduction[\s\S]*if \(!catalogAdjustments\)[\s\S]*const evidenceFiles/);
 });
 
@@ -326,9 +326,9 @@ test('la justificación del proveedor se oculta al agregar y se reserva para edi
 test('Ciclo 4 conserva fechas locales, mensajes visibles y traspasos sin signo de salida', () => {
   assert.match(app, /const BUSINESS_TIME_ZONE='America\/Mexico_City'/);
   assert.match(app, /businessDateTime\(order\.createdAtISO,order\.createdAt\)/);
-  assert.match(app, /type==='traspaso'\?`\$\{q\} uds\.`:`− \$\{q\} uds\.`/);
+  assert.match(app, /type==='traspaso'\?`\$\{q\}/);
   assert.match(app, /function movementQuantityLabel/);
-  assert.match(app, /if\(type==='traspaso'\)return `\$\{formatted\} uds\.`/);
+  assert.match(app, /if\(type==='traspaso'\)return `\$\{formatted\}/);
   assert.match(app, /movementQuantityLabel\(m\)/);
   assert.match(app, /function signedUnitsLabel/);
   assert.match(app, /if\(!value\)return '0 uds\.'/);

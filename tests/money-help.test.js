@@ -4,8 +4,12 @@ const fs = require('node:fs');
 
 test('el resumen de cotización no duplica el código USD junto al símbolo', () => {
   const app = fs.readFileSync(require.resolve('../app.js'), 'utf8');
-  assert.match(app, /function currencyAmountLabel\(value,currency='MXN'\).*return `\$\{symbol\}\$\{amount\}`/);
-  assert.doesNotMatch(app, /return `\$\{code\} \$\{symbol\}\$\{amount\}`/);
+  const context=require('node:vm').createContext({});
+  const start=app.indexOf('function currencyAmountLabel('),end=app.indexOf('function currencyTotalsMarkup(',start);
+  require('node:vm').runInContext(app.slice(start,end),context);
+  assert.equal(context.currencyAmountLabel(97.75,'USD'),'USD 97.75');
+  assert.equal(context.currencyAmountLabel(97.75,'CAD'),'CAD 97.75');
+  assert.equal(context.currencyReferenceAmountLabel(97.75,'USD'),'97.75');
 });
 const vm = require('node:vm');
 

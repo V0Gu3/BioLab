@@ -70,7 +70,7 @@
       ['shipments', 'Remisiones', 'Remisión de entrega', 'remision']
     ];
     operationalDocuments.forEach(([key, origin, title, kind]) => (operational[key] || []).forEach(item => rows.push(record('document', origin, item, { title, reference: item.supplierOrderId || item.requisitionId || (item.supplierOrderIds || []).join(', '), detail: item.supplierName || item.observations || item.type || item.status, downloadKind: kind }))));
-    (read('nexo-fx-v1', {}).audit || []).forEach(item => rows.push(record('currency', 'Divisas', item, { title: item.event, reference: item.source || item.reason, user: item.userName })));
+    (read('nexo-fx-v1', {}).audit || []).forEach(item => rows.push(record('currency', 'Divisas', item, { title: root.BioFX?.auditPresentation?.(item)?.title || ({daily_rates_confirmed:'Actualización diaria confirmada',daily_sources_consulted:'Fuentes diarias consultadas'})[item.event] || 'Evento de divisas', reference: item.source || item.reason, user: item.userName })));
     (read('nexo-access-v1', {}).audit || []).forEach(item => rows.push(record('access', 'Seguridad', item, { title: item.type, reference: item.entityId || `${item.before || ''} → ${item.after || ''}` })));
     const seen = new Set();
     return rows.filter(item => { const key = `${item.category}|${item.id}`; if (seen.has(key)) return false; seen.add(key); return true; }).sort((a, b) => new Date(b.at) - new Date(a.at));
