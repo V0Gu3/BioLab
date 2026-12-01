@@ -1084,6 +1084,11 @@
       label.innerHTML = `${name} <em>${input.required ? 'obligatorio' : 'opcional'}</em>`;
     });
   }
+  function setReceiptExcessLimit(input, { receipt, totalReceipt, override, administrator }) {
+    if (!receipt || totalReceipt || !override || !administrator) return;
+    input.removeAttribute('max');
+    window.BioFormValidation?.clearFieldError(input);
+  }
   const toggleReceiptFields = () => {
     const storedMode=q('#orderProgressForm').dataset.mode||'tracking',mode=storedMode.startsWith('formal-total-')?'formal':storedMode,totalReceipt=storedMode==='formal-total-receipt',type = q('#orderProgressType').value, receipt = mode === 'formal' && type === 'receipt', delivery = mode === 'formal' && type === 'delivery';
     q('#receiptExtraFields').hidden = !receipt; q('#deliveryExtraFields').hidden = !delivery; q('#deliveryRecipient').required = delivery; q('#trackingExtraFields').hidden = mode === 'formal'; q('#trackingOptionalFields').hidden = mode === 'formal';
@@ -1107,6 +1112,7 @@
     const formalLimit = delivery ? Math.min(remaining, deliveryAvailable) : remaining;
     const quantityInput=q('#orderProgressQuantity'),quantityLabel=formField('orderProgressQuantity')?.querySelector('span');
     if(totalReceipt){quantityInput.max=quantityInput.value||Math.max(1,remaining);quantityInput.readOnly=true;quantityInput.setAttribute('aria-readonly','true');if(quantityLabel)quantityLabel.textContent='Cantidad total a recibir';q('#orderProgressRemaining').textContent='La recepción incluirá todas las partidas pendientes.';}else{quantityInput.readOnly=false;quantityInput.removeAttribute('aria-readonly');if(quantityLabel)quantityLabel.textContent=delivery?'Cantidad disponible para entregar':'Cantidad de este avance';quantityInput.max=Math.max(0,formalLimit);if(!quantityInput.dataset.formalDefaulted){quantityInput.value=formalLimit;quantityInput.dataset.formalDefaulted='true';}q('#orderProgressRemaining').textContent=delivery?`Pendiente: ${remaining} ${Number(remaining)===1?'ud.':'uds.'} · Disponible para entregar: ${formalLimit} ${Number(formalLimit)===1?'ud.':'uds.'}`:`Pendiente formal: ${remaining} ${Number(remaining)===1?'ud.':'uds.'}`;}
+    setReceiptExcessLimit(quantityInput, { receipt, totalReceipt, override: q('#orderProgressOverride').checked, administrator: can('admin') });
     const rejectedForForm=q('#receiptQualityStatus').value==='rejected'?Number(q('#orderProgressQuantity').value||0):Number(q('#receiptRejectedQuantity').value||0);q('#receiptShortageField').hidden = !receipt || (totalReceipt?rejectedForForm<=0:Math.max(0,Number(q('#orderProgressQuantity').value||0)-rejectedForForm)>=remaining);
     mark('receiptShortageResolution', !q('#receiptShortageField').hidden); mark('receiptShortageCommitment', !q('#receiptShortageField').hidden); mark('receiptShortageNotes', !q('#receiptShortageField').hidden && ['other_supplier', 'substitution', 'supplier_unavailable', 'authorized_cancellation'].includes(q('#receiptShortageResolution').value));
   };
@@ -1779,6 +1785,7 @@
   q('#orderProgressType').addEventListener('change', () => { toggleReceiptFields(); updateProgressTypeHint(); });
   q('#orderProgressResult').addEventListener('change', updateProgressResultHint);
   q('#orderProgressQuantity').addEventListener('input', toggleReceiptFields);
+  q('#orderProgressOverride').addEventListener('change', toggleReceiptFields);
   q('#receiptRejectedQuantity').addEventListener('input', toggleReceiptFields);
   q('#receiptQualityStatus').addEventListener('change',toggleReceiptFields);
   q('#receiptShortageResolution').addEventListener('change', toggleReceiptFields);

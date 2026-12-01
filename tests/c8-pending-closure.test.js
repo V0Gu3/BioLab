@@ -41,3 +41,9 @@ test('cierre C8: preparar un documento no regenera los iconos de otros paneles',
  const subtree={querySelectorAll:()=>[button]};c.enhance(subtree);c.enhance(subtree);
  assert.equal(calls.length,1);assert.equal(calls[0].nameAttr,'data-bio-preview-icon');assert.equal(marked.size,0);assert.equal(button.dataset.previewEnhanced,'true');
 });
+test('cierre C8: sólo una recepción individual con permiso administrativo admite excedente en el formulario',()=>{
+ const start=source.indexOf('  function setReceiptExcessLimit('),end=source.indexOf('  const toggleReceiptFields',start);let cleared=0;
+ const c=vm.createContext({window:{BioFormValidation:{clearFieldError:()=>cleared++}}});vm.runInContext(source.slice(start,end),c);
+ for(const options of [{receipt:false,totalReceipt:false,override:true,administrator:true},{receipt:true,totalReceipt:true,override:true,administrator:true},{receipt:true,totalReceipt:false,override:false,administrator:true},{receipt:true,totalReceipt:false,override:true,administrator:false}]){const field={max:'1',removeAttribute(){delete this.max}};c.setReceiptExcessLimit(field,options);assert.equal(field.max,'1')}
+ const field={max:'1',value:'2',removeAttribute(){delete this.max}};c.setReceiptExcessLimit(field,{receipt:true,totalReceipt:false,override:true,administrator:true});assert.equal(field.max,undefined);assert.equal(field.value,'2');assert.equal(cleared,1);
+});
