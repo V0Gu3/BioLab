@@ -283,19 +283,31 @@
     return result;
   }, {});
   const committedReceiptsByWarehouse = (targetStore, productId) => {
-    const lines = new Map(targetStore.orderLines.map(line => [String(line.id), line])), requests = new Map(targetStore.requisitions.map(request => [String(request.id), request])), result = {};
+    const lines = new Map(targetStore.orderLines.map(line => [String(line.id), line])), requests = new Map(targetStore.requisitions.map(request => [String(request.id), request])), result = {}, byLine = new Map();
     targetStore.receipts.forEach(receipt => (receipt.items || []).forEach(item => {
       const line = lines.get(String(item.orderLineId)), request = line && requests.get(String(line.requisitionId));
       if (!line || String(line.productId) !== String(productId) || request?.type !== 'customer_order' || request.status === 'cancelled') return;
       const quality = item.qualityStatus || receipt.qualityStatus || 'released'; if (quality !== 'released') return;
       const warehouseId = String(receipt.warehouseId || line.deliveryWarehouse || '1');
-      result[warehouseId] = core.numberValue(result[warehouseId]) + Math.max(0, core.numberValue(item.quantityAccepted ?? item.quantity));
+      if (!byLine.has(line.id)) byLine.set(line.id, {});
+      const balances = byLine.get(line.id);
+      balances[warehouseId] = core.numberValue(balances[warehouseId]) + Math.max(0, core.numberValue(item.quantityAccepted ?? item.quantity));
     }));
     targetStore.inventoryMovements.filter(movement => movement.type === 'exit' && String(movement.productId) === String(productId)).forEach(movement => {
       const line = lines.get(String(movement.orderLineId)), request = line && requests.get(String(line.requisitionId));
       if (!line || request?.type !== 'customer_order') return;
       const warehouseId = String(movement.warehouseId || line.deliveryWarehouse || '1'), purchasedUsed = movement.purchasedQuantityUsed == null ? Math.max(0, core.numberValue(movement.quantity) - core.numberValue(movement.reservedQuantityUsed)) : Math.max(0, core.numberValue(movement.purchasedQuantityUsed));
-      result[warehouseId] = Math.max(0, core.numberValue(result[warehouseId]) - purchasedUsed);
+      const balances = byLine.get(line.id);
+      if (balances) balances[warehouseId] = Math.max(0, core.numberValue(balances[warehouseId]) - purchasedUsed);
+    });
+    byLine.forEach((balances, lineId) => {
+      const line = lines.get(String(lineId));
+      const reserved = targetStore.inventoryReservations.filter(item => item.orderLineId === lineId && item.status === 'active').reduce((sum,item) => sum + Math.max(0,core.numberValue(item.quantity)-core.numberValue(item.quantityConsumed)),0);
+      let pending = Math.max(0, core.numberValue(line.quantityRequested) - core.numberValue(line.quantityCancelled) - core.numberValue(line.quantityDelivered) - reserved);
+      Object.entries(balances).forEach(([warehouseId, balance]) => {
+        const assigned = Math.min(pending, balance); pending -= assigned;
+        result[warehouseId] = core.numberValue(result[warehouseId]) + assigned;
+      });
     });
     return result;
   };

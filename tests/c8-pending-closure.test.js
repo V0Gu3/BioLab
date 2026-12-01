@@ -47,3 +47,11 @@ test('cierre C8: sólo una recepción individual con permiso administrativo admi
  for(const options of [{receipt:false,totalReceipt:false,override:true,administrator:true},{receipt:true,totalReceipt:true,override:true,administrator:true},{receipt:true,totalReceipt:false,override:false,administrator:true},{receipt:true,totalReceipt:false,override:true,administrator:false}]){const field={max:'1',removeAttribute(){delete this.max}};c.setReceiptExcessLimit(field,options);assert.equal(field.max,'1')}
  const field={max:'1',value:'2',removeAttribute(){delete this.max}};c.setReceiptExcessLimit(field,{receipt:true,totalReceipt:false,override:true,administrator:true});assert.equal(field.max,undefined);assert.equal(field.value,'2');assert.equal(cleared,1);
 });
+test('cierre C8: el excedente queda libre y una salida nunca descuenta el compromiso de otro pedido',()=>{
+ const start=source.indexOf('  const committedReceiptsByWarehouse ='),end=source.indexOf('  const warehousePlan =',start),c=vm.createContext({core});vm.runInContext(source.slice(start,end)+'this.commitments=committedReceiptsByWarehouse;',c);
+ const store=core.createEmptyStore();store.requisitions=[{id:'A',type:'customer_order'},{id:'B',type:'customer_order'}];store.orderLines=[{id:'LA',requisitionId:'A',productId:1,quantityRequested:1,quantityDelivered:0},{id:'LB',requisitionId:'B',productId:1,quantityRequested:1,quantityDelivered:0}];
+ store.receipts=[{warehouseId:'1',items:[{orderLineId:'LA',quantityAccepted:2},{orderLineId:'LB',quantityAccepted:1}]}];assert.equal(c.commitments(store,1)['1'],2);
+ store.orderLines[0].quantityDelivered=1;store.inventoryMovements=[{type:'exit',productId:1,orderLineId:'LA',warehouseId:'1',quantity:1,purchasedQuantityUsed:1}];assert.equal(c.commitments(store,1)['1'],1);
+ store.inventoryMovements[0].quantity=2;store.inventoryMovements[0].purchasedQuantityUsed=2;assert.equal(c.commitments(store,1)['1'],1);
+ store.orderLines[1].quantityCancelled=1;assert.equal(c.commitments(store,1)['1'],0);
+});
