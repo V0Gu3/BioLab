@@ -53,6 +53,29 @@ test('C8-08: pantalla y Excel excluyen la unidad cancelada y prorratean el descu
   assert.equal(JSON.stringify(state),before);
 });
 
+test('C8-10: Remisiones usa el avance acumulado y la cantidad vigente, conservando el tipo histórico',async()=>{
+  const state=historicalFixture(),operations=state['nexo-order-operations-v1'],line=operations.orderLines[0],request=operations.requisitions[0];
+  state['nexo-commercial-orders'][0].items=state['nexo-commercial-orders'][0].items.slice(0,1);
+  state['nexo-commercial-orders'][0].items[0].quantity=3;operations.orderLines=[{...line,quantityRequested:3,quantityCancelled:1}];
+  operations.shipments=[{id:'LAST',folio:'REM-COMPLETA',requisitionId:request.id,type:'partial',deliveredAt:'2026-11-30T16:00:00Z',items:[{orderLineId:line.id,quantity:1}]},{id:'FIRST',folio:'REM-PARCIAL',requisitionId:request.id,type:'total',deliveredAt:'2026-11-30T15:00:00Z',items:[{orderLineId:line.id,quantity:1}]}];
+  const before=JSON.stringify(state),ui=reportUI(state),record=(await ui.api.reportData()).records[0];
+  assert.equal(record.deliveryStatus,'complete');assert.equal(record.remissions.find(row=>row.id==='REM-COMPLETA').status,'partial');
+  assert.equal(record.remissions.find(row=>row.id==='REM-COMPLETA').deliveryStatus,'complete');
+  assert.equal(record.remissions.find(row=>row.id==='REM-PARCIAL').deliveryStatus,'partial');
+  await ui.api.exportReport();const rows=sheetRows(ui.workbook(),'Remisiones');
+  assert.equal(rows.find(row=>row.Remisión==='REM-COMPLETA')['Estado remisión'],'Entrega completa');assert.equal(rows.find(row=>row.Remisión==='REM-PARCIAL')['Estado remisión'],'Entrega parcial');assert.equal(JSON.stringify(state),before);
+});
+
+test('C8-10: las filas por moneda suman las unidades reales y los pedidos activos no usan la etiqueta de OC',async()=>{
+  const id='PI-MIX',state={'nexo-commercial-orders':[{id,status:'active',items:[{sku:'MX',quantity:2,unitPrice:100,currency:'MXN',taxRate:16},{sku:'US',quantity:3,unitPrice:10,currency:'USD',taxRate:0}]}],
+    'nexo-order-operations-v1':{requisitions:[{id,type:'customer_order',status:'purchasing'}],orderLines:[{id:`LIN-${id}-001`,requisitionId:id,catalog:'MX',quantityRequested:2,currency:'USD'},{id:`LIN-${id}-002`,requisitionId:id,catalog:'US',quantityRequested:3,quantityCancelled:1,currency:'USD'}],shipments:[{id:'S',folio:'REM-QA',requisitionId:id,type:'partial',items:[{orderLineId:`LIN-${id}-001`,quantity:1},{orderLineId:`LIN-${id}-002`,quantity:2}]}],supplierOrders:[{id:'OC-QA',status:'confirmed'}],supplierOrderLines:[{supplierOrderId:'OC-QA',orderLineId:`LIN-${id}-001`,quantity:2,unitPrice:5,currency:'USD'}]}};
+  const before=JSON.stringify(state),ui=reportUI(state),record=(await ui.api.reportData()).records[0];await ui.api.exportReport();
+  const rows=sheetRows(ui.workbook(),'Resumen pedidos');assert.equal(rows.length,2);
+  for(const [column,key]of [['Unidades solicitadas','requested'],['Unidades entregadas','delivered'],['Unidades pendientes','pending']])assert.equal(rows.reduce((sum,row)=>sum+row[column],0),record[key]);
+  assert.deepEqual(rows.map(row=>[row.Moneda,row['Unidades solicitadas'],row['Unidades entregadas'],row['Unidades pendientes'],row['Cantidad Productos']]),[['MXN',2,1,1,1],['USD',2,2,0,1]]);
+  assert.ok(rows.every(row=>row['Estado Pedido']==='Activa'));assert.equal(sheetRows(ui.workbook(),'OC proveedores')[0]['Estado OC'],'Confirmada');assert.equal(JSON.stringify(state),before);
+});
+
 test('C8-01: la ruta real de Pruebas incluye el IVA de origen en pantalla y ambas hojas del Excel', async () => {
   const state = historicalFixture(), before = JSON.stringify(state), ui = reportUI(state);
   const report = await ui.api.reportData();
