@@ -44,8 +44,10 @@
   }
 
   function enhance(scope = root.document) {
+    const selector = '[data-sales-quotation],[data-download-commercial-order],[data-download-supplier-order],.download-record,.download-purchase-order,.download-price-audit,.download-quotation,[data-audit-download],#downloadOrderAudit';
+    const buttons = [...(scope.matches?.(selector) ? [scope] : []), ...(scope.querySelectorAll?.(selector) || [])];
     let changed = false;
-    scope.querySelectorAll?.('[data-sales-quotation],[data-download-commercial-order],[data-download-supplier-order],.download-record,.download-purchase-order,.download-price-audit,.download-quotation,[data-audit-download],#downloadOrderAudit').forEach(button => {
+    buttons.forEach(button => {
       if (button.dataset.previewEnhanced) return;
       button.dataset.previewEnhanced = 'true'; changed = true;
       button.title = 'Vista previa y descarga';
@@ -53,8 +55,14 @@
       const icon = button.querySelector('[data-lucide]'); if (icon) icon.setAttribute('data-lucide', 'eye');
       if (button.matches('[data-download-commercial-order],[data-download-supplier-order]')) button.innerHTML = '<i data-lucide="eye"></i>Ver PDF';
       if (button.id === 'downloadOrderAudit') button.innerHTML = '<i data-lucide="eye"></i> Previsualizar expediente';
+      button.querySelectorAll('[data-lucide]').forEach(icon => icon.setAttribute('data-bio-preview-icon', icon.getAttribute('data-lucide')));
     });
-    if (changed) root.lucide?.createIcons();
+    // Solo sustituir los iconos recién preparados; el catálogo y los expedientes
+    // ocultos pueden contener miles de iconos que no necesitan regenerarse.
+    if (changed) {
+      root.lucide?.createIcons({ nameAttr: 'data-bio-preview-icon' });
+      root.document.querySelectorAll('[data-bio-preview-icon]').forEach(icon => icon.removeAttribute('data-bio-preview-icon'));
+    }
   }
 
   root.document.addEventListener('click', event => {

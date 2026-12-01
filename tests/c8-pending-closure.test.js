@@ -31,3 +31,13 @@ test('cierre C8: el ajuste de texto agrupa cambios y evita recorrer de nuevo tod
  vm.runInContext('let textObserver=null;'+theme.slice(theme.indexOf('  function scaleContentText('),theme.indexOf('  function apply(',theme.indexOf('  function scaleContentText('))),c);c.observeContentText();const initial=fullScans;
  callback([{addedNodes:[element]}]);callback([{addedNodes:[element]}]);assert.equal(frames.length,1);frames[0]();assert.equal(fullScans,initial);assert.equal(element.style.fontSize,'13.2px');
 });
+test('cierre C8: preparar un documento no regenera los iconos de otros paneles',()=>{
+ const preview=fs.readFileSync(require.resolve('../document-preview.js'),'utf8'),calls=[],marked=new Set();
+ const icon={attrs:{'data-lucide':'download'},getAttribute(k){return this.attrs[k]},setAttribute(k,v){this.attrs[k]=v;marked.add(this)},removeAttribute(k){delete this.attrs[k];marked.delete(this)}};
+ const button={dataset:{},matches:s=>s.includes('.download-record'),querySelector:()=>icon,querySelectorAll:()=>[icon],getAttribute:()=>null};
+ const document={querySelectorAll:()=>[...marked]};
+ const c=vm.createContext({root:{document,lucide:{createIcons:options=>calls.push(options)}}});
+ vm.runInContext(preview.slice(preview.indexOf('  function enhance('),preview.indexOf("  root.document.addEventListener('click'")),c);
+ const subtree={querySelectorAll:()=>[button]};c.enhance(subtree);c.enhance(subtree);
+ assert.equal(calls.length,1);assert.equal(calls[0].nameAttr,'data-bio-preview-icon');assert.equal(marked.size,0);assert.equal(button.dataset.previewEnhanced,'true');
+});
