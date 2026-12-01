@@ -55,3 +55,12 @@ test('cierre C8: el excedente queda libre y una salida nunca descuenta el compro
  store.inventoryMovements[0].quantity=2;store.inventoryMovements[0].purchasedQuantityUsed=2;assert.equal(c.commitments(store,1)['1'],1);
  store.orderLines[1].quantityCancelled=1;assert.equal(c.commitments(store,1)['1'],0);
 });
+test('cierre C8: entrar por el menú y descargar después de redibujar el botón usan los últimos datos, sin consultas en Pruebas',async()=>{
+ const report=fs.readFileSync(require.resolve('../reports.js'),'utf8'),events={},elements=new Map(),state={'nexo-commercial-orders':[],'nexo-order-operations-v1':{requisitions:[],orderLines:[]}};
+ const $=s=>{if(!elements.has(s))elements.set(s,{value:s==='#internalOrdersPeriod'?'all':'',dataset:{},setAttribute(){},removeAttribute(){}});return elements.get(s)};
+ const c=vm.createContext({document:{querySelector:$,addEventListener:(name,fn)=>events[name]=fn},window:{__BIO_TRAINING__:true,BioInternalOrdersReport:require('../internal-orders-report-core'),BioDeliveryPresentation:require('../delivery-presentation'),lucide:{createIcons(){}},XLSX:{utils:{book_new:()=>({}),book_append_sheet(){},json_to_sheet:()=>({}),encode_col:()=> 'A'},writeFile:()=>{c.downloaded=true}}},localStorage:{getItem:k=>JSON.stringify(state[k]??null)},URLSearchParams,fetch:()=>{throw Error('No debe consultar la red')}});
+ c.XLSX={...require('xlsx-js-style'),writeFile:()=>{c.downloaded=true}};c.window.XLSX=c.XLSX;vm.runInContext(report,c);state['nexo-commercial-orders'].push({id:'PI-QA',currency:'USD',items:[{quantity:1,unitPrice:10,currency:'USD'}]});state['nexo-order-operations-v1'].requisitions.push({id:'PI-QA',type:'customer_order'});state['nexo-order-operations-v1'].orderLines.push({id:'L',requisitionId:'PI-QA',quantityRequested:1});
+ await events.click({target:{closest:s=>s.includes('data-view')?{}:null}});assert.equal(elements.get('#internalOrdersCount').textContent,'1 pedido');
+ // El mismo evento delegado sirve para un botón nuevo; no depende del nodo inicial.
+ let prevented=false;await events.click({target:{closest:s=>s==='#internalOrdersExport'?{}:null},preventDefault(){prevented=true}});assert.equal(prevented,true);assert.equal(c.downloaded,true);
+});

@@ -79,6 +79,13 @@
   function refreshOnEntry() {
     if (window.location.hash === '#reportes') return load();
   }
+  function handleReportAction(event) {
+    if (event.target.closest('#internalOrdersExport')) { event.preventDefault(); return exportReport(); }
+    if (event.target.closest('[data-view="reportesView"]')) return load();
+  }
+  // La navegación interna usa replaceState, que no emite hashchange. La
+  // delegación también conserva la descarga si se vuelve a dibujar el botón.
+  document.addEventListener('click', handleReportAction);
   function setSearchContext(message = '') { const context = $('#internalOrdersSearchContext'); context.textContent = message; context.hidden = !message; }
   function applyGlobalSearch(target) {
     if (!target || !$('#internalOrdersList')) return;
@@ -167,7 +174,7 @@
     ['#internalOrdersClient', '#internalOrdersOrder', '#internalOrdersSupplierOrder', '#internalOrdersSeller'].forEach(selector => $(selector).addEventListener('input', queueLoad));
     ['#internalOrdersPeriod', '#internalOrdersMonth', '#internalOrdersYear', '#internalOrdersFrom', '#internalOrdersTo', '#internalOrdersStatus', '#internalOrdersDelivery'].forEach(selector => $(selector).addEventListener('change', () => { if (selector === '#internalOrdersPeriod') updatePeriodFields(); page = 1; load(); }));
     $('#internalOrdersClear').addEventListener('click', () => { $('#internalOrdersClient').value = ''; $('#internalOrdersProduct').value = ''; delete $('#internalOrdersProduct').dataset.productId; $('#internalOrdersOrder').value = ''; $('#internalOrdersSupplierOrder').value = ''; $('#internalOrdersSeller').value = ''; $('#internalOrdersStatus').value = ''; $('#internalOrdersDelivery').value = ''; $('#internalOrdersPeriod').value = 'month'; $('#internalOrdersMonth').value = currentMonth; $('#internalOrdersFrom').value = ''; $('#internalOrdersTo').value = ''; setSearchContext(); const url = new URL(window.location.href); url.searchParams.delete('internalClient'); url.searchParams.delete('internalProduct'); window.history.replaceState({}, '', `${url.pathname}${url.search}${url.hash}`); updatePeriodFields(); page = 1; load(); });
-    $('#internalOrdersPrevious').addEventListener('click', () => { page--; load(); }); $('#internalOrdersNext').addEventListener('click', () => { page++; load(); }); $('#internalOrdersExport').addEventListener('click', exportReport);
+    $('#internalOrdersPrevious').addEventListener('click', () => { page--; load(); }); $('#internalOrdersNext').addEventListener('click', () => { page++; load(); });
     $('#internalOrdersList').addEventListener('click', event => showDetail(latest.records.find(record => record.id === event.target.closest('[data-internal-order-detail]')?.dataset.internalOrderDetail)));
     ['#internalOrderReportClose', '#internalOrderReportCloseFooter'].forEach(selector => $(selector).addEventListener('click', () => $('#internalOrderReportDetail').close()));
     window.addEventListener('hashchange', refreshOnEntry);
