@@ -5,6 +5,7 @@ const path = require('node:path');
 const crypto = require('node:crypto');
 const inventoryProof = require('../inventory-proof');
 const clientReadiness = require('../client-readiness');
+const ordersCore = require('../orders-core');
 const productIdentities = require('./product-identities');
 const { openDatabase, readState, readStateKeys, stateEgressDiagnostics, saveState, saveStates, importSnapshot, resetOperationalData, emptyTrainingState, listResource, listAudit, listQuotationHistory, createApproval, listApprovals, decideApproval, executiveDashboard, operationalAlerts, listClientQuotations, createInternalOrder, updateInternalOrder, activateInternalOrder, STATE_KEYS } = require('./db');
 const { assess: assessQuotationConversion } = require('../quotation-conversion');
@@ -319,6 +320,23 @@ function assertDocumentHistoryStable(current = {}, next = {}) {
   assertCollection({ key: 'supplierOrders', prefix: 'OCP', dateKey: 'createdAt' });
 }
 
+async function enforceShortageSubstitutions(db, current = {}, next = {}, workspace = 'operational') {
+  const additions = (next.receipts || []).flatMap(receipt => (receipt.shortage?.actions || []).filter(action => action.mode === 'substitution' && !(current.receipts || []).find(row => row.id === receipt.id)?.shortage?.actions?.some(old => old.lineId === action.lineId)).map(action => ({receipt,action})));
+  if (!additions.length) return;
+  const ids=[...new Set(additions.flatMap(({receipt,action})=>[receipt.requisitionId,action.replacementOrderId]))];
+  // Sólo las órdenes citadas por esta resolución; no descargar todo el catálogo
+  // ni todos los pedidos en cada guardado de operaciones.
+  const key=(workspace==='training'?'training:':'')+'nexo-commercial-orders';
+  const {rows}=await db.query("SELECT v AS record FROM app_state,jsonb_array_elements(payload_json) v WHERE state_key=$1 AND v->>'id'=ANY($2::text[])",[key,ids]);
+  const commercialOrders=rows.map(row=>row.record);
+  for(const {receipt,action} of additions){
+    try{
+      const expected=ordersCore.resolveReceiptShortage(current,{receiptId:receipt.id,lineId:action.lineId,mode:'substitution',reason:action.reason,actor:action.user,at:action.at,replacementOrderId:action.replacementOrderId,replacementLineId:action.replacementLineId,commercialOrders}).action;
+      if(expected.quantity!==action.quantity||expected.acceptanceReference!==action.acceptanceReference||!sameValue(expected.quotationIds,action.quotationIds))throw Error('La resolución no coincide con la cotización y aceptación registradas.');
+    }catch(error){throw Object.assign(error,{status:409});}
+  }
+}
+
 function assertOperationalWriteAllowed(current = {}, next = {}, user, state) {
   assertDocumentHistoryStable(current, next);
   const changed = key => stateSectionChanged(current, next, key);
@@ -328,7 +346,8 @@ function assertOperationalWriteAllowed(current = {}, next = {}, user, state) {
   const needsReceipt = changed('receipts'), needsDelivery = changed('shipments'), needsInvoice = changed('customerInvoices') || changed('supplierInvoices');
   const existingAuditIds = new Set((current.auditLog || []).map(item => String(item?.id || '')));
   const newAuditActions = (next.auditLog || []).filter(item => !existingAuditIds.has(String(item?.id || ''))).map(item => String(item?.action || '').toLowerCase());
-  const needsCancellation = newAuditActions.includes('cancel');
+  const needsCancellation = newAuditActions.includes('cancel') || newAuditActions.includes('shortage_replaced_with_accepted_order');
+  if(newAuditActions.some(action=>['shortage_supplier_changed','shortage_replaced_with_accepted_order'].includes(action)))requirePermission('supplier_order_manage','resolver faltantes de compra');
   const needsTracking = newAuditActions.some(action => action.startsWith('tracking_'));
   if (needsReceipt) requirePermission('receive', 'registrar recepciones');
   if (needsDelivery) requirePermission('deliver', 'generar remisiones y entregas');
@@ -491,7 +510,7 @@ async function createApp(options = {}) {
         for (const [stateKey, candidate] of entries) {
           const permission = STATE_PERMISSIONS[stateKey];
           if (!permission || !canWriteState(authenticated, permissionState, stateKey)) return sendJson(response, 403, { ok: false, error: `Tu perfil no tiene permiso para modificar ${stateKey}.` });
-          if (stateKey === 'nexo-order-operations-v1') assertOperationalWriteAllowed(currentState[stateKey], candidate, authenticated, permissionState);
+          if (stateKey === 'nexo-order-operations-v1') { assertOperationalWriteAllowed(currentState[stateKey], candidate, authenticated, permissionState); await enforceShortageSubstitutions(db,currentState[stateKey],candidate,workspace); }
           if (stateKey === 'nexo-access-v1') enforceAccessStatePolicy(currentState, candidate, authenticated);
           if (stateKey === 'nexo-movements') inventoryProof.assertNewMovements(currentState[stateKey] || [], candidate);
           const payload = authenticated.role === 'seller' && SELLER_WRITE_OWNED_KEYS.has(stateKey) ? mergeSellerPortfolio(currentState[stateKey], candidate, authenticated, stateKey) : candidate;
@@ -509,7 +528,7 @@ async function createApp(options = {}) {
         const workspace = requestedWorkspace(request), stateKey = pathname.slice('/api/state/'.length), permission = STATE_PERMISSIONS[stateKey], { permissionState, currentState } = await readWriteContext(db, [stateKey], workspace);
         if (!permission || !canWriteState(authenticated, permissionState, stateKey)) return sendJson(response, 403, { ok: false, error: 'Tu perfil no tiene permiso para modificar esta información.' });
         const body = await readJson(request);
-        if (stateKey === 'nexo-order-operations-v1') assertOperationalWriteAllowed(currentState[stateKey], body.payload, authenticated, permissionState);
+        if (stateKey === 'nexo-order-operations-v1') { assertOperationalWriteAllowed(currentState[stateKey], body.payload, authenticated, permissionState); await enforceShortageSubstitutions(db,currentState[stateKey],body.payload,workspace); }
         if (stateKey === 'nexo-access-v1') enforceAccessStatePolicy(currentState, body.payload, authenticated);
         if (stateKey === 'nexo-movements') inventoryProof.assertNewMovements(currentState[stateKey] || [], body.payload);
         const payload = authenticated.role === 'seller' && SELLER_WRITE_OWNED_KEYS.has(stateKey) ? mergeSellerPortfolio(currentState[stateKey], body.payload, authenticated, stateKey) : body.payload;
@@ -697,4 +716,4 @@ if (require.main === module) {
   }).catch(error => { console.error(`No fue posible iniciar PROBIOLAB: ${error.message}`); process.exit(1); });
 }
 
-module.exports = { createApp, parseDofUsdIndicator, dofUsdHistoryUrl, dofPublicationMetadata, enforceActivatedOrderLock, enforceRequiredQuotationLock, assertDocumentHistoryStable };
+module.exports = { createApp, parseDofUsdIndicator, dofUsdHistoryUrl, dofPublicationMetadata, enforceActivatedOrderLock, enforceRequiredQuotationLock, assertDocumentHistoryStable, enforceShortageSubstitutions };
