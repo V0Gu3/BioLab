@@ -95,15 +95,18 @@
     const candidates = [container, ...container.querySelectorAll('*')].filter(element => element.matches?.('input, select, textarea, button, option') || [...element.childNodes].some(node => node.nodeType === 3 && node.textContent.trim()));
     const pending = candidates.filter(element => !element.dataset.bioBaseFontSize).map(element => ({ element, size: Number.parseFloat(root.getComputedStyle(element).fontSize) })).filter(item => Number.isFinite(item.size) && item.size > 0);
     pending.forEach(({ element, size }) => { element.dataset.bioBaseFontSize = String(size); });
-    candidates.forEach(element => { const base = Number(element.dataset.bioBaseFontSize); if (Number.isFinite(base)) element.style.fontSize = `${Math.round(base * CONTENT_TEXT_BASE * state.fontScale * 100) / 100}px`; });
+    candidates.forEach(element => { const base = Number(element.dataset.bioBaseFontSize); if (Number.isFinite(base)) {const size=`${Math.round(base * CONTENT_TEXT_BASE * state.fontScale * 100) / 100}px`;if(element.style.fontSize!==size)element.style.fontSize=size;} });
   }
 
   function observeContentText() {
     const main = document.querySelector('main');
     if (!main || textObserver || typeof MutationObserver === 'undefined') return scaleContentText(main);
     scaleContentText(main);
+    const pending=new Set();let scheduled=false;
     textObserver = new MutationObserver(records => {
-      if (records.some(record => record.addedNodes.length)) root.requestAnimationFrame?.(() => scaleContentText(main));
+      for(const record of records)for(const node of record.addedNodes){const element=node.nodeType===1?node:node.parentElement;if(element)pending.add(element);}
+      if(!pending.size||scheduled)return;scheduled=true;
+      root.requestAnimationFrame?.(()=>{scheduled=false;const roots=[...pending].filter(element=>{if(element.isConnected===false)return false;for(let parent=element.parentElement;parent;parent=parent.parentElement)if(pending.has(parent))return false;return true;});pending.clear();roots.forEach(element=>scaleContentText(element));});
     });
     textObserver.observe(main, { childList: true, subtree: true });
   }
