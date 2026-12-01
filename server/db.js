@@ -536,6 +536,30 @@ async function writeState(client, stateKey, payload, actor = 'Sistema', actorId 
   validateStatePayload(stateKey, payload);
   if (stateKey === 'nexo-fx-v1') validateFxState(payload);
   const storageKey = workspaceStateKey(workspace, stateKey), updated = timestamp();
+  // Una ficha atrasada puede editar contacto y reservas nuevas, pero nunca
+  // restaurar dinero consumido ni borrar aplicaciones confirmadas por la API.
+  if(stateKey==='nexo-clients'&&!options.allowAdvanceSettlement&&!options.allowQuotationReset){
+    const {rows}=await client.query('SELECT payload_json FROM app_state WHERE state_key=$1 FOR UPDATE',[storageKey]);
+    const prior=parseJson(rows[0]?.payload_json)||[];
+    payload=JSON.parse(JSON.stringify(payload));
+    const reservationKey=row=>[row.quotationId,row.currency,row.amount,row.at||''].join('|');
+    for(const old of prior){
+      const customer=payload.find(row=>String(row.id)===String(old.id));
+      if(!customer){if((old.advances||[]).length)throw Object.assign(new Error('No se puede eliminar un cliente con aplicaciones de saldo registradas.'),{status:409});continue;}
+      for(const advance of old.advances||[]){
+        const submitted=(customer.advances||[]).find(row=>row.id===advance.id);
+        if(!advance.applications?.length&&submitted?.applications?.length)throw Object.assign(new Error('Registra la aplicación de saldo desde su operación autorizada.'),{status:409});
+        if(!submitted){customer.advances=[...(customer.advances||[]),advance];continue;}
+        const rowsByKey=new Map((submitted.reservations||[]).map(row=>[reservationKey(row),row]));
+        for(const row of advance.reservations||[])if(row.status!=='reserved')rowsByKey.set(reservationKey(row),row);
+        const today=new Intl.DateTimeFormat('en-CA',{timeZone:'America/Mexico_City',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date(updated));
+        const expiration=submitted.status==='expired'&&advance.expiresAtISO&&String(advance.expiresAtISO).slice(0,10)<today?{status:'expired',availableAmount:0,expiredAtISO:submitted.expiredAtISO||updated}:{};
+        Object.assign(submitted,{...advance,reservations:[...rowsByKey.values()]});
+        Object.assign(submitted,expiration);
+      }
+      if(old.auditHistory?.length){const audit=new Map([...(customer.auditHistory||[]),...old.auditHistory].map(row=>[row.id||canonicalJson(row),row]));customer.auditHistory=[...audit.values()];}
+    }
+  }
   if(stateKey==='nexo-sales-quotations')await protectQuotationHistory(client,payload,storageKey,actor,actorId,workspace,options);
   if(stateKey==='nexo-products')for(const event of await productIdentities.protect(client,payload,storageKey,workspace))await appendLedger(client,{...event,id:`PRODUCT-NUMBER:${crypto.randomUUID()}`,actorName:actor,actorId});
   const result = await client.query(`INSERT INTO app_state(state_key,payload_json,revision,updated_at,updated_by) VALUES($1,$2,1,$3,$4) ON CONFLICT(state_key) DO UPDATE SET payload_json=EXCLUDED.payload_json,revision=app_state.revision+1,updated_at=EXCLUDED.updated_at,updated_by=EXCLUDED.updated_by RETURNING state_key,revision,updated_at,updated_by`, [storageKey, JSON.stringify(payload), updated, actor]);
@@ -819,8 +843,8 @@ async function registerClientAdvance(db,clientId,input,user,workspace='operation
     if(prior){const orderId=prior.applications?.[0]?.orderId;return {client:customer,order:orders.find(row=>row.id===orderId)||null,advance:prior,duplicate:true,applied:(prior.applications||[]).reduce((sum,row)=>sum+Number(row.amount||0),0)};}
     const order=input.orderId?orders.find(row=>String(row.id)===String(input.orderId)):null;
     if(input.orderId&&(!order||String(order.clientId)!==String(customer.id)))throw Object.assign(new Error('El pedido no pertenece al cliente seleccionado.'),{status:400});
-    let result;try{result=clientAdvances.register(customer,order,input,user.name,timestamp(),'ANT-'+crypto.randomUUID())}catch(error){throw Object.assign(error,{status:400})}
-    await writeState(db,'nexo-clients',clients.map(row=>row.id===customer.id?result.client:row),user.name,user.id,workspace);
+    let result;try{result=clientAdvances.register(clientAdvances.reconcile(customer,orders,user.name,timestamp()),order,input,user.name,timestamp(),'ANT-'+crypto.randomUUID())}catch(error){throw Object.assign(error,{status:400})}
+    await writeState(db,'nexo-clients',clients.map(row=>row.id===customer.id?result.client:row),user.name,user.id,workspace,{allowAdvanceSettlement:true});
     if(result.order)await writeState(db,'nexo-commercial-orders',orders.map(row=>row.id===result.order.id?result.order:row),user.name,user.id,workspace);
     if(workspace!=='training')await rebuildMaterialized(db);
     return result;
@@ -853,7 +877,7 @@ async function activateInternalOrder(db, id, input, user, workspace = 'operation
     const byId=new Map(settlement.quotations.map(quote=>[quote.id,quote]));requiredQuotations=requiredQuotations.map(quote=>byId.get(quote.id)||quote);
   }else{next.advanceSettlementChecked=true;next.advanceReservationSettlementChecked=true;next.paymentSummary=clientAdvances.summary(next);}
   const client=db;
-    if(updatedClients)await writeState(client,'nexo-clients',updatedClients,user.name,user.id,workspace);
+    if(updatedClients)await writeState(client,'nexo-clients',updatedClients,user.name,user.id,workspace,{allowAdvanceSettlement:true});
     await writeState(client, 'nexo-sales-quotations', requiredQuotations, user.name, user.id, workspace);
     await writeState(client, 'nexo-commercial-orders', orders.map(order => String(order.id) === String(id) ? next : order), user.name, user.id, workspace);
     if (workspace !== 'training') await rebuildMaterialized(client);

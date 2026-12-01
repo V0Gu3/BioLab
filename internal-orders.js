@@ -161,6 +161,7 @@
     return window.BioPersistence?.suspendWrites ? window.BioPersistence.suspendWrites(reflect) : reflect();
   }
   async function continueAfterActivation(order,client=null) {
+    client=client||data('nexo-clients').find(row=>String(row.id)===String(order.clientId));if(client&&window.BioClientAdvances)client=window.BioClientAdvances.reconcile(client,[order],actor().name||'Usuario',order.advanceSettlementAt||new Date().toISOString());
     if(client){const reflect=()=>localStorage.setItem('nexo-clients',JSON.stringify(data('nexo-clients').map(row=>String(row.id)===String(client.id)?client:row)));if(window.BioPersistence?.suspendWrites)window.BioPersistence.suspendWrites(reflect);else reflect();window.dispatchEvent(new CustomEvent('bio:client-balance-updated',{detail:client}));}
     reflectSavedOrder(order);
     reflectQuotationConversion(order, true);

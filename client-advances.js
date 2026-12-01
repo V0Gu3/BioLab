@@ -7,6 +7,24 @@
   function applied(order,currency){return cash((order.advanceApplications||[]).filter(row=>row.currency===currency).reduce((sum,row)=>sum+cents(row.amount),0));}
   function outstanding(order,currency){return cash(Math.max(0,cents(totals(order).find(row=>row.currency===currency)?.total)-cents(applied(order,currency))));}
   function summary(order){return totals(order).map(row=>({currency:row.currency,total:Number(row.total||0),applied:applied(order,row.currency),outstanding:outstanding(order,row.currency)}));}
+  function reconcile(client,orders,actor,at){
+    const next=JSON.parse(JSON.stringify(client));let changed=false;
+    for(const order of orders){
+      if(String(order.clientId)!==String(client.id)||order.status!=='active')continue;
+      for(const application of order.advanceApplications||[]){
+        const advance=(next.advances||[]).find(row=>row.id===application.advanceId);
+        if(!advance||advance.currency!==application.currency)throw Error('No se encontró el saldo que respalda la aplicación del pedido.');
+        const exists=(advance.applications||[]).some(row=>row.orderId===order.id&&row.currency===application.currency&&cents(row.amount)===cents(application.amount)&&row.at===application.at);
+        if(exists)continue;
+        if(cents(advance.availableAmount)<cents(application.amount))throw Error('El historial del saldo requiere conciliación antes de registrar otro pago.');
+        advance.applications=[...(advance.applications||[]),{...application,orderId:order.id}];advance.availableAmount=cash(cents(advance.availableAmount)-cents(application.amount));
+        for(const reservation of advance.reservations||[])if(reservation.status==='reserved'&&reservation.quotationId===application.quotationId)Object.assign(reservation,{status:'consumed',orderId:order.id,consumedAt:application.at,consumedAmount:application.amount,releasedAmount:cash(Math.max(0,cents(reservation.amount)-cents(application.amount)))});
+        if(advance.availableAmount===0)advance.status='applied';changed=true;
+      }
+    }
+    if(changed){next.updatedAt=at;next.auditHistory=[...(next.auditHistory||[]),{at,by:actor,title:'Saldo conciliado con aplicaciones confirmadas',reason:'Se preserva la aplicación ya registrada en el pedido; no se cobra de nuevo.'}];}
+    return next;
+  }
   function settle(order,client,quotations,actor,at){
     const next=JSON.parse(JSON.stringify({order,client,quotations})),o=next.order,c=next.client,remaining=new Map(totals(o).map(row=>[row.currency,cents(outstanding(o,row.currency))])),applications=[];
     for(const q of next.quotations){
@@ -42,5 +60,5 @@
     if(o){o.advanceApplications=[...(o.advanceApplications||[]),application];o.paymentSummary=summary(o);o.advanceSettlementChecked=true;}
     return {client:c,order:o,advance,applied:cash(used)};
   }
-  return {applied,outstanding,summary,settle,register};
+  return {applied,outstanding,summary,settle,register,reconcile};
 });
