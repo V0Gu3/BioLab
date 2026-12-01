@@ -6,9 +6,8 @@
 
   function previewMovement(item) {
     if (!item || !root.BioFlowDocs) return;
-    const type = item.type === 'entrada' ? 'inventory_entry' : 'inventory_exit';
-    const evidence = item.evidence || [], quantity = Math.abs(Number(String(item.qty || 1).replace(/[^0-9.-]/g, ''))) || 1, unitCost = item.unitCost ?? item.purchaseCost ?? null, evidenceDetail = evidence.length ? ` Evidencias: ${evidence.length}; huellas SHA-256: ${evidence.map(file => String(file.hash || '').slice(0, 16)).filter(Boolean).join(', ')}.` : '';
-    return root.BioFlowDocs.preview(type, { id: item.id, date: item.createdAt, status: 'Registrado', warehouse: 'Inventario PROBIOLAB', supplier: item.supplierName, currency: item.currency || 'MXN', reference: item.purchaseOrderId || item.detail, related: item.quotationNumber, items: [{ catalog: item.sku || 'Movimiento', description: item.detail || item.title, supplier: item.supplierName, quantity, unitCost, costCurrency: item.currency || 'MXN', total: item.amount ?? (unitCost == null ? null : quantity * Number(unitCost)) }], notes: `${item.note || 'Movimiento registrado con trazabilidad operativa.'}${evidenceDetail}`, auditId: item.id }, { filename: `comprobante-${item.id}.pdf` });
+    const {kind,payload}=root.BioFlowDocs.movementDocument(item);
+    return root.BioFlowDocs.preview(kind,payload,{filename:`comprobante-${item.id}.pdf`});
   }
 
   function previewPurchaseOrder(order) {

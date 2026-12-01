@@ -10,6 +10,8 @@
     supplier_order: ['ORDEN DE COMPRA A PROVEEDOR', 'Abastecimiento relacionado por partida'],
     inventory_entry: ['ENTRADA DE ALMACEN', 'Recepcion auditable de mercancia'],
     inventory_exit: ['SALIDA DE ALMACEN', 'Egreso auditable contra entrega'],
+    inventory_transfer: ['TRASPASO ENTRE ALMACENES', 'Movimiento interno entre almacenes'],
+    inventory_waste: ['MERMA DE ALMACEN', 'Baja de inventario con respaldo'],
     remision: ['REMISION', 'Comprobante de entrega al cliente'],
     audit: ['EXPEDIENTE OPERATIVO', 'Cadena documental y trazabilidad completa']
   };
@@ -240,5 +242,13 @@
     root.document.addEventListener('close', event => { if (event.target?.id !== 'documentPreviewDialog') return; const dialog = event.target, frame = root.document.querySelector('#documentPreviewFrame'); root.document.querySelector('#documentPreviewPages')?.remove(); if (frame) { frame.removeAttribute('src'); frame.hidden = false; } if (dialog.dataset.objectUrl) URL.revokeObjectURL(dialog.dataset.objectUrl); delete dialog.dataset.objectUrl; }, true);
   }
 
-  return { TYPES, create, download, preview, previewBlob, present, filename, drawHeader, loadBrandLogo, DOCUMENT_STYLE, monetaryProfile, moneyWithCode, documentDate };
+  function movementDocument(item) {
+    const kind=({entrada:'inventory_entry',salida:'inventory_exit',traspaso:'inventory_transfer',merma:'inventory_waste'})[item.type]||'audit';
+    const quantity=item.quantity!=null?Math.abs(number(item.quantity)):Math.abs(Number(String(item.qty||'').replace(/[^0-9.-]/g,'')))||0;
+    const warehouse=id=>`Almacén ${String(id||'').padStart(2,'0')}`,origin=item.warehouseId||item.fromWarehouseId,destination=item.toWarehouseId;
+    const location=item.type==='traspaso'?`Origen: ${origin?warehouse(origin):'sin registrar'} · Destino: ${destination?warehouse(destination):'sin registrar'}`:origin?warehouse(origin):'Inventario PROBIOLAB';
+    const evidence=item.evidence||[],unitCost=item.unitCost??item.purchaseCost??null;
+    return {kind,payload:{id:item.id,date:item.createdAt,status:'Registrado',warehouse:location,supplier:item.supplierName,currency:item.currency||'MXN',reference:item.reference||item.purchaseOrderId||item.detail,related:item.quotationNumber,items:[{catalog:item.sku||item.productNumber||item.productId||'Movimiento',description:item.detail||item.title,supplier:item.supplierName,quantity,unitCost,costCurrency:item.currency||'MXN',total:item.amount??(unitCost==null?null:quantity*Number(unitCost))}],notes:`${item.reason||item.note||'Movimiento registrado con trazabilidad operativa.'}${evidence.length?` Evidencias: ${evidence.length}; huellas SHA-256: ${evidence.map(file=>String(file.hash||'').slice(0,16)).filter(Boolean).join(', ')}.`:''}`,auditId:item.id}};
+  }
+  return { TYPES, create, download, preview, previewBlob, present, filename, drawHeader, loadBrandLogo, DOCUMENT_STYLE, monetaryProfile, moneyWithCode, documentDate, movementDocument };
 });

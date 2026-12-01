@@ -23,7 +23,8 @@ test('movimientos conserva evidencias auditables y las incorpora al comprobante'
   assert.match(app, /createObjectStore\('movementEvidence'/);
   assert.match(app, /crypto\.subtle\.digest\('SHA-256'/);
   assert.match(audit, /evidencia.*huella SHA-256/);
-  assert.match(preview, /huellas SHA-256/);
+  assert.match(preview, /BioFlowDocs\.movementDocument/);
+  assert.match(fs.readFileSync(require.resolve('../flow-documents.js'),'utf8'), /huellas SHA-256/);
 });
 
 test('la selección rechaza más de cinco archivos en vez de omitirlos silenciosamente', () => {

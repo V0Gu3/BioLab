@@ -4,7 +4,7 @@ const fs = require('node:fs');
 const docs = require('../flow-documents.js');
 
 test('cubre todos los documentos del flujo operativo', () => {
-  assert.deepEqual(Object.keys(docs.TYPES), ['quotation', 'client_order', 'supplier_order', 'inventory_entry', 'inventory_exit', 'remision', 'audit']);
+  assert.deepEqual(Object.keys(docs.TYPES), ['quotation', 'client_order', 'supplier_order', 'inventory_entry', 'inventory_exit', 'inventory_transfer', 'inventory_waste', 'remision', 'audit']);
   assert.equal(docs.filename('client_order', 'OC-260829-0001'), 'client-order-OC-260829-0001.pdf');
 });
 
