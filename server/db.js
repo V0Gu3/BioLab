@@ -5,6 +5,7 @@ const crypto = require('node:crypto');
 const { Pool } = require('pg');
 const commercialMoney = require('../commercial-money');
 const clientReadiness = require('../client-readiness');
+const clientAdvances = require('../client-advances');
 const productIdentities = require('./product-identities');
 const { isExpired: quotationIsExpired } = require('../quotation-conversion');
 
@@ -804,7 +805,30 @@ async function updateInternalOrder(db, id, input, user, workspace = 'operational
   const linkedQuotations = (state['nexo-sales-quotations'] || []).map(quotation => { const linkedId = quotation.internalOrderId || quotation.commercialOrderId, selected = selectedIds.includes(String(quotation.id)); if (String(linkedId || '') === String(current.id) && !selected) { const released = { ...quotation }; delete released.internalOrderId; delete released.commercialOrderId; delete released.convertedAt; return { ...released, statusHistory: [...(released.statusHistory || []), { status: 'conversion_released', at: now, by: user.name, reference: current.id }] }; } return selected ? { ...quotation, internalOrderId: current.id, commercialOrderId: current.id, convertedAt: quotation.convertedAt || now } : quotation; });
   await saveStates(db, [['nexo-commercial-orders', orders.map(order => String(order.id) === String(id) ? next : order)], ['nexo-sales-quotations', linkedQuotations]], user.name, user.id, workspace); return next;
 }
+async function lockOrderBalances(db,workspace){
+  const keys=['nexo-clients','nexo-commercial-orders','nexo-sales-quotations'].map(key=>workspaceStateKey(workspace,key));
+  await db.query('SELECT state_key FROM app_state WHERE state_key IN ($1,$2,$3) ORDER BY state_key FOR UPDATE',keys);
+}
+async function registerClientAdvance(db,clientId,input,user,workspace='operational'){
+  return transaction(db,async db=>{
+    await lockOrderBalances(db,workspace);
+    const state=await readStateKeys(db,['nexo-clients','nexo-commercial-orders'],workspace),clients=state['nexo-clients']||[],orders=state['nexo-commercial-orders']||[],customer=clients.find(row=>String(row.id)===String(clientId));
+    if(!customer||!userOwnsClient(customer,user))throw Object.assign(new Error('El cliente no está disponible para tu cartera.'),{status:403});
+    if(!/^[A-Za-z0-9-]{12,100}$/.test(String(input.requestId||'')))throw Object.assign(new Error('Actualiza el formulario para identificar esta operación.'),{status:400});
+    const prior=(customer.advances||[]).find(row=>row.requestId===input.requestId);
+    if(prior){const orderId=prior.applications?.[0]?.orderId;return {client:customer,order:orders.find(row=>row.id===orderId)||null,advance:prior,duplicate:true,applied:(prior.applications||[]).reduce((sum,row)=>sum+Number(row.amount||0),0)};}
+    const order=input.orderId?orders.find(row=>String(row.id)===String(input.orderId)):null;
+    if(input.orderId&&(!order||String(order.clientId)!==String(customer.id)))throw Object.assign(new Error('El pedido no pertenece al cliente seleccionado.'),{status:400});
+    let result;try{result=clientAdvances.register(customer,order,input,user.name,timestamp(),'ANT-'+crypto.randomUUID())}catch(error){throw Object.assign(error,{status:400})}
+    await writeState(db,'nexo-clients',clients.map(row=>row.id===customer.id?result.client:row),user.name,user.id,workspace);
+    if(result.order)await writeState(db,'nexo-commercial-orders',orders.map(row=>row.id===result.order.id?result.order:row),user.name,user.id,workspace);
+    if(workspace!=='training')await rebuildMaterialized(db);
+    return result;
+  });
+}
 async function activateInternalOrder(db, id, input, user, workspace = 'operational') {
+  return transaction(db, async db => {
+  await lockOrderBalances(db,workspace);
   const state = await readStateKeys(db, ['nexo-sales-quotations', 'nexo-commercial-orders'], workspace), orders = Array.isArray(state['nexo-commercial-orders']) ? state['nexo-commercial-orders'] : [], current = orders.find(order => String(order.id) === String(id));
   if (!current || !userOwnsClient({ ownerId: current.ownerId, ownerName: current.ownerName }, user)) throw Object.assign(new Error('El pedido interno no está disponible.'), { status: 404 });
   if (current.status !== 'draft') throw Object.assign(new Error('El pedido interno ya fue activado.'), { status: 409 });
@@ -814,17 +838,27 @@ async function activateInternalOrder(db, id, input, user, workspace = 'operation
   const sourceQuotations = quotations.filter(quotation => quotationIds.includes(String(quotation.id)));
   if (!quotationIds.length || sourceQuotations.length !== quotationIds.length) throw Object.assign(new Error('No se encontraron todas las cotizaciones origen del pedido interno.'), { status: 409 });
   if (sourceQuotations.some(quotation => quotationIsExpired(quotation))) throw Object.assign(new Error('No puedes activar el pedido porque una cotización origen ya venció. Genera una nueva versión vigente.'), { status: 409 });
-  const lockReason = `Pedido interno ${current.id} activado y enviado a OC a proveedores.`, requiredQuotations = quotations.map(quotation => {
+  const lockReason = `Pedido interno ${current.id} activado y enviado a OC a proveedores.`; let requiredQuotations = quotations.map(quotation => {
     if (!quotationIds.includes(String(quotation.id))) return quotation;
     return { ...quotation, status: 'required', locked: true, lockedAtISO: now, lockedBy: user.name, lockedReason: lockReason, requiredAtISO: now, requiredBy: user.name, internalOrderId: current.id, statusHistory: [...(quotation.statusHistory || []), { status: 'required', at: now, by: user.name, reason: lockReason, internalOrderId: current.id }] };
   });
-  const financial = internalOrderFinancialSnapshot(current.items, sourceQuotations), next = { ...current, ...financial, status: 'active', acceptance, activatedAtISO: now, activatedBy: user.name, sourceQuotations: (current.sourceQuotations || []).map(source => quotationIds.includes(String(source.quotationId)) ? { ...source, status: 'required', requiredAtISO: now } : source), activatedSnapshot: { items: financial.items, totalsByCurrency: financial.totalsByCurrency, quotationIds: current.quotationIds, observations: current.observations }, timeline: [...(current.timeline || []), { status: 'active', label: 'Pedido interno activado; cotizaciones requeridas y bloqueadas', at: now, by: user.name }] };
-  await transaction(db, async client => {
+  const financial = internalOrderFinancialSnapshot(current.items, sourceQuotations); let next = { ...current, ...financial, status: 'active', acceptance, activatedAtISO: now, activatedBy: user.name, sourceQuotations: (current.sourceQuotations || []).map(source => quotationIds.includes(String(source.quotationId)) ? { ...source, status: 'required', requiredAtISO: now } : source), activatedSnapshot: { items: financial.items, totalsByCurrency: financial.totalsByCurrency, quotationIds: current.quotationIds, observations: current.observations }, timeline: [...(current.timeline || []), { status: 'active', label: 'Pedido interno activado; cotizaciones requeridas y bloqueadas', at: now, by: user.name }] };
+  const hasReserved=sourceQuotations.some(quote=>(quote.advanceReservations||[]).some(row=>row.status==='reserved')||Object.values(quote.advanceRequestedByCurrency||{}).some(value=>Number(value)>0));
+  let updatedClients=null;
+  if(hasReserved){
+    const clients=(await readStateKeys(db,['nexo-clients'],workspace))['nexo-clients']||[],customer=clients.find(row=>String(row.id)===String(current.clientId));
+    if(!customer)throw Object.assign(new Error('No se encontró el cliente del saldo reservado.'),{status:409});
+    let settlement;try{settlement=clientAdvances.settle(next,customer,requiredQuotations.filter(q=>quotationIds.includes(String(q.id))),user.name,now)}catch(error){throw Object.assign(error,{status:409})}
+    next=settlement.order;updatedClients=clients.map(row=>String(row.id)===String(customer.id)?settlement.client:row);
+    const byId=new Map(settlement.quotations.map(quote=>[quote.id,quote]));requiredQuotations=requiredQuotations.map(quote=>byId.get(quote.id)||quote);
+  }else{next.advanceSettlementChecked=true;next.advanceReservationSettlementChecked=true;next.paymentSummary=clientAdvances.summary(next);}
+  const client=db;
+    if(updatedClients)await writeState(client,'nexo-clients',updatedClients,user.name,user.id,workspace);
     await writeState(client, 'nexo-sales-quotations', requiredQuotations, user.name, user.id, workspace);
     await writeState(client, 'nexo-commercial-orders', orders.map(order => String(order.id) === String(id) ? next : order), user.name, user.id, workspace);
     if (workspace !== 'training') await rebuildMaterialized(client);
+  return updatedClients?{...next,updatedClient:updatedClients.find(row=>String(row.id)===String(current.clientId))}:next;
   });
-  return next;
 }
 async function decideApproval(db, id, decision, reviewer) {
   if (!['approved', 'rejected'].includes(decision.status)) throw Object.assign(new Error('La decisión no es válida.'), { status: 400 });
@@ -841,4 +875,4 @@ async function decideApproval(db, id, decision, reviewer) {
   });
 }
 
-module.exports = { STATE_KEYS, openDatabase, readState, readStateKeys, stateEgressDiagnostics, saveState, saveStates, importSnapshot, resetOperationalData, emptyTrainingState, listResource, listAudit, listQuotationHistory, rebuildMaterialized, createApproval, listApprovals, decideApproval, executiveDashboard, operationalAlerts, listClientQuotations, createInternalOrder, updateInternalOrder, activateInternalOrder };
+module.exports = { STATE_KEYS, openDatabase, readState, readStateKeys, stateEgressDiagnostics, saveState, saveStates, importSnapshot, resetOperationalData, emptyTrainingState, listResource, listAudit, listQuotationHistory, rebuildMaterialized, createApproval, listApprovals, decideApproval, executiveDashboard, operationalAlerts, listClientQuotations, createInternalOrder, updateInternalOrder, activateInternalOrder, registerClientAdvance };

@@ -160,7 +160,8 @@
     // una respuesta borrador retrasada podría degradar un pedido ya activado.
     return window.BioPersistence?.suspendWrites ? window.BioPersistence.suspendWrites(reflect) : reflect();
   }
-  async function continueAfterActivation(order) {
+  async function continueAfterActivation(order,client=null) {
+    if(client){const reflect=()=>localStorage.setItem('nexo-clients',JSON.stringify(data('nexo-clients').map(row=>String(row.id)===String(client.id)?client:row)));if(window.BioPersistence?.suspendWrites)window.BioPersistence.suspendWrites(reflect);else reflect();window.dispatchEvent(new CustomEvent('bio:client-balance-updated',{detail:client}));}
     reflectSavedOrder(order);
     reflectQuotationConversion(order, true);
     await window.BioPersistence?.bootstrap?.();
@@ -189,7 +190,7 @@
       let body = await response.json(); if (!response.ok) throw new Error(body.error || 'No fue posible guardar el borrador.'); state.id = body.data.id; reflectSavedOrder(body.data); reflectQuotationConversion(body.data);
       if (!activate) { const savedId = state.id; reset(); toast(`Borrador ${savedId} guardado correctamente. Nuevo pedido interno quedó listo para una captura nueva.`); return; }
       response = await fetch(`/api/internal-orders/${encodeURIComponent(state.id)}/activate`, { method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ acceptance: { type: 'customer_po', reference: acceptanceReference.trim() } }) });
-      body = await response.json(); if (!response.ok) throw new Error(body.error || 'No fue posible activar el pedido.'); await continueAfterActivation(body.data);
+      body = await response.json(); if (!response.ok) throw new Error(body.error || 'No fue posible activar el pedido.'); await continueAfterActivation(body.data,body.client);
     } catch (error) { toast(error.message); }
     finally { state.submitting = false; controls.forEach(button => { button.disabled = false; }); }
   }
@@ -200,7 +201,7 @@
     try {
       await window.BioPersistence?.flush?.({ throwOnError: true });
       const response = await fetch(`/api/internal-orders/${encodeURIComponent(orderId)}/activate`, { method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ acceptance: { type: 'customer_po', reference: acceptanceReference } }) });
-      const body = await response.json(); if (!response.ok) throw new Error(body.error || 'No fue posible activar el pedido.'); await continueAfterActivation(body.data);
+      const body = await response.json(); if (!response.ok) throw new Error(body.error || 'No fue posible activar el pedido.'); await continueAfterActivation(body.data,body.client);
     } catch (error) { toast(error.message); }
     finally { state.submitting = false; }
   }

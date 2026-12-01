@@ -7,7 +7,7 @@ const inventoryProof = require('../inventory-proof');
 const clientReadiness = require('../client-readiness');
 const ordersCore = require('../orders-core');
 const productIdentities = require('./product-identities');
-const { openDatabase, readState, readStateKeys, stateEgressDiagnostics, saveState, saveStates, importSnapshot, resetOperationalData, emptyTrainingState, listResource, listAudit, listQuotationHistory, createApproval, listApprovals, decideApproval, executiveDashboard, operationalAlerts, listClientQuotations, createInternalOrder, updateInternalOrder, activateInternalOrder, STATE_KEYS } = require('./db');
+const { openDatabase, readState, readStateKeys, stateEgressDiagnostics, saveState, saveStates, importSnapshot, resetOperationalData, emptyTrainingState, listResource, listAudit, listQuotationHistory, createApproval, listApprovals, decideApproval, executiveDashboard, operationalAlerts, listClientQuotations, createInternalOrder, updateInternalOrder, activateInternalOrder, registerClientAdvance, STATE_KEYS } = require('./db');
 const { assess: assessQuotationConversion } = require('../quotation-conversion');
 const { currentUser, login, createSessionForUser, setupReady, setupAdministrator, setPassword, sessionCookie, clearSession, clearUserSessions, verifyUserPassword } = require('./auth');
 const { registrationOptions, verifyRegistration, authenticationOptions, verifyAuthentication, hasPasskey } = require('./passkeys');
@@ -639,6 +639,12 @@ async function createApp(options = {}) {
         if (!can(authenticated, currentState, 'client_order_manage')) return sendJson(response, 403, { ok: false, error: 'Tu perfil no tiene permiso para crear pedidos internos.' });
         return sendJson(response, 201, { ok: true, data: await createInternalOrder(db, await readJson(request), authenticated, workspace, currentState) });
       }
+      if (request.method === 'POST' && pathname === '/api/internal-orders/client-advances') {
+        const state=await readPermissionState(db),workspace=requestedWorkspace(request);
+        if(!can(authenticated,state,'client_manage'))return sendJson(response,403,{ok:false,error:'Tu perfil no tiene permiso para administrar saldos del cliente.'});
+        const body=await readJson(request);
+        return sendJson(response,200,{ok:true,data:await registerClientAdvance(db,body.clientId,body,authenticated,workspace)});
+      }
       if (request.method === 'PUT' && /^\/api\/internal-orders\/[^/]+$/.test(pathname)) {
         const currentState = await readPermissionState(db), workspace = requestedWorkspace(request);
         if (!can(authenticated, currentState, 'client_order_manage')) return sendJson(response, 403, { ok: false, error: 'Tu perfil no tiene permiso para editar pedidos internos.' });
@@ -649,7 +655,8 @@ async function createApp(options = {}) {
         const currentState = await readPermissionState(db), workspace = requestedWorkspace(request);
         if (!can(authenticated, currentState, 'client_order_activate')) return sendJson(response, 403, { ok: false, error: 'Tu perfil no tiene permiso para activar pedidos internos.' });
         const id = pathname.slice('/api/internal-orders/'.length, -'/activate'.length);
-        return sendJson(response, 200, { ok: true, data: await activateInternalOrder(db, id, await readJson(request), authenticated, workspace) });
+        const {updatedClient,...order}=await activateInternalOrder(db,id,await readJson(request),authenticated,workspace);
+        return sendJson(response, 200, { ok: true, data:order, ...(updatedClient?{client:updatedClient}:{}) });
       }
       if (request.method === 'GET' && pathname === '/api/search/internal-orders') {
         const currentState = await readPermissionState(db);
