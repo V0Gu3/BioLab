@@ -3,6 +3,7 @@ const vm = require('node:vm');
 const { jsPDF } = require('jspdf');
 const money = require('../../commercial-money');
 const docs = require('../../flow-documents');
+function quotationFxSummary(record){const source=fs.readFileSync(require.resolve('../../app.js'),'utf8'),context=vm.createContext({});vm.runInContext(source.slice(source.indexOf('function quotationFxRateLabel('),source.indexOf('function operationalGlobalResults(')),context);return context.quotationFxSummary(record)}
 
 async function renderQuotation(quotation, preview = false, {clients = [], users = []} = {}) {
   const source = fs.readFileSync(require.resolve('../../app.js'), 'utf8');
@@ -12,7 +13,7 @@ async function renderQuotation(quotation, preview = false, {clients = [], users 
   function PDF(options) {
     document = new jsPDF(options);
     const text = document.text.bind(document);
-    document.text = (value, x, y, ...rest) => { calls.push({value, x, y}); return text(value, x, y, ...rest); };
+    document.text = (value, x, y, ...rest) => { calls.push({value,x,y,fontSize:document.getFontSize(),widths:(Array.isArray(value)?value:[value]).map(line=>document.getTextWidth(String(line))),page:document.getCurrentPageInfo().pageNumber}); return text(value, x, y, ...rest); };
     document.save = name => { filename = name; };
     return document;
   }
@@ -23,7 +24,7 @@ async function renderQuotation(quotation, preview = false, {clients = [], users 
     loadQuotationDocumentLogo: async () => 'data:image/png;base64,' + fs.readFileSync(require.resolve('../../assets/probiolab-logo-print-transparent.png')).toString('base64'),
     money: (value,currency) => new Intl.NumberFormat('es-MX',{style:'currency',currency,maximumFractionDigits:2}).format(value),
     storedQuotationTotals: record => money.snapshot(record).totalsByCurrency,
-    quotationFxSummary: () => '',
+    quotationFxSummary,
     showToast: message => {throw Error(message);}
   });
   if (start < 0 || end < 0) throw Error('Generador de cotización no encontrado');
@@ -34,10 +35,10 @@ async function renderQuotation(quotation, preview = false, {clients = [], users 
 function renderQuotationExcel(quotation, {clients = [], users = []} = {}) {
   const source = fs.readFileSync(require.resolve('../../app.js'), 'utf8'), start = source.lastIndexOf('function downloadQuotationExcel('), end = source.indexOf("\nconst OPERATION_FEEDBACK_KEY",start);
   const XLSX = require('xlsx-js-style'); let workbook;
-  const excel = {...XLSX, write(book,options) { const bytes=XLSX.write(book,options); workbook=XLSX.read(bytes,{type:'array'}); return bytes; }};
-  const context = vm.createContext({window:{BioCommercialMoney:money,XLSX:excel},XLSX:excel,BRAND:{name:"PROBIOLAB",documentName:"PROBIOLAB"},quotationIssuer:quotation.issuer||{},documentSellerIdentity:record=>require('../../client-readiness').identity(record,clients,users),storedQuotationTotals:record=>money.snapshot(record).totalsByCurrency,quotationFxSummary:()=>'',Blob,URL:{createObjectURL:()=> 'blob:test-only',revokeObjectURL(){}},document:{body:{append(){}},createElement:()=>({style:{},click(){},remove(){}})},setTimeout(){},showToast(){}});
+  const excel = {...XLSX, write(book,options) { const bytes=XLSX.write(book,options); workbook=XLSX.read(bytes,{type:'array',cellStyles:true}); return bytes; }};
+  const context = vm.createContext({window:{BioCommercialMoney:money,XLSX:excel},XLSX:excel,BRAND:{name:"PROBIOLAB",documentName:"PROBIOLAB"},quotationIssuer:quotation.issuer||{},documentSellerIdentity:record=>require('../../client-readiness').identity(record,clients,users),storedQuotationTotals:record=>money.snapshot(record).totalsByCurrency,quotationFxSummary,Blob,URL:{createObjectURL:()=> 'blob:test-only',revokeObjectURL(){}},document:{body:{append(){}},createElement:()=>({style:{},click(){},remove(){}})},setTimeout(){},showToast(){}});
   if(start<0||end<0)throw Error('Generador de Excel no encontrado');
   vm.runInContext(source.slice(start,end),context);context.downloadQuotationExcel(quotation);
   return workbook;
 }
-module.exports = { renderQuotation, renderQuotationExcel };
+module.exports = { renderQuotation, renderQuotationExcel, quotationFxSummary };
