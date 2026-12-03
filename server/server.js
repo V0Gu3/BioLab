@@ -7,7 +7,7 @@ const inventoryProof = require('../inventory-proof');
 const clientReadiness = require('../client-readiness');
 const ordersCore = require('../orders-core');
 const productIdentities = require('./product-identities');
-const { openDatabase, readState, readStateKeys, stateEgressDiagnostics, saveState, saveStates, importSnapshot, resetOperationalData, emptyTrainingState, listResource, listAudit, listQuotationHistory, createApproval, listApprovals, decideApproval, executiveDashboard, operationalAlerts, listClientQuotations, createInternalOrder, updateInternalOrder, activateInternalOrder, registerClientAdvance, STATE_KEYS } = require('./db');
+const { openDatabase, hasOperationalState, readState, readStateKeys, stateEgressDiagnostics, saveState, saveStates, importSnapshot, resetOperationalData, emptyTrainingState, listResource, listAudit, listQuotationHistory, createApproval, listApprovals, decideApproval, executiveDashboard, operationalAlerts, listClientQuotations, createInternalOrder, updateInternalOrder, activateInternalOrder, registerClientAdvance, STATE_KEYS } = require('./db');
 const { assess: assessQuotationConversion } = require('../quotation-conversion');
 const { currentUser, login, createSessionForUser, setupReady, setupAdministrator, setPassword, sessionCookie, clearSession, clearUserSessions, verifyUserPassword } = require('./auth');
 const { registrationOptions, verifyRegistration, authenticationOptions, verifyAuthentication, hasPasskey } = require('./passkeys');
@@ -455,7 +455,13 @@ async function createApp(options = {}) {
         const value = parseDofUsdIndicator(await dofResponse.text());
         return sendJson(response, 200, { ok: true, ...value, ...dofPublicationMetadata(value.rateDate), source: 'Diario Oficial de la Federación', endpoint });
       }
-      const authenticated = await currentUser(db, request), rawState = authenticated ? null : await readState(db), initialBootstrap = !authenticated && Object.keys(rawState).length === 0, bootstrapAuthorized = initialBootstrap && secureEqual(request.headers['x-bio-bootstrap-token'], bootstrapToken);
+      const authenticated = await currentUser(db, request);
+      // Rechazar una sesión ausente no requiere descargar todos los datos.
+      // Sólo la inicialización con credencial válida comprueba si la base está
+      // vacía; PostgreSQL devuelve un booleano, no los documentos operativos.
+      const bootstrapRequested = !authenticated && secureEqual(request.headers['x-bio-bootstrap-token'], bootstrapToken);
+      const initialBootstrap = bootstrapRequested && !await hasOperationalState(db), bootstrapAuthorized = initialBootstrap;
+      const rawState = initialBootstrap ? {} : null;
       if (request.method === 'GET' && pathname === '/api/auth/passkey/status') { if (!authenticated) return sendJson(response, 401, { ok: false, error: 'Inicia sesión para consultar tu biometría.' }); return sendJson(response, 200, { ok: true, registered: await hasPasskey(db, authenticated.id) }); }
       if (request.method === 'POST' && pathname === '/api/auth/passkey/register/options') { if(!authenticated) return sendJson(response,401,{ok:false,error:'Inicia sesión para registrar tu biometría.'}); return sendJson(response,200,{ok:true,options:await registrationOptions(db,authenticated,request)}); }
       if (request.method === 'POST' && pathname === '/api/auth/passkey/register/verify') { if(!authenticated) return sendJson(response,401,{ok:false,error:'Inicia sesión para registrar tu biometría.'}); const body=await readJson(request); await verifyRegistration(db,authenticated,request,body.response); return sendJson(response,201,{ok:true}); }

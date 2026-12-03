@@ -203,6 +203,11 @@ async function migrateRelationalModel(db) {
 
 const workspaceStateKey = (workspace, stateKey) => workspace === 'training' && stateKey !== 'nexo-access-v1' ? `training:${stateKey}` : stateKey;
 
+async function hasOperationalState(db) {
+  const { rows } = await db.query("SELECT EXISTS(SELECT 1 FROM app_state WHERE state_key NOT LIKE 'training:%') AS has_state");
+  return rows[0]?.has_state === true;
+}
+
 async function readState(db, workspace = 'operational') {
   const prefix = workspace === 'training' ? 'training:' : '';
   const query = workspace === 'training'
@@ -250,7 +255,9 @@ async function stateEgressDiagnostics(db) {
 // Una vez que el pedido ya está activo, sus cotizaciones deben permanecer
 // congeladas aunque el flujo haya avanzado hasta compra, recepción o remisión.
 async function backfillRequiredQuotationLocks(db) {
-  const state = await readState(db), orders = Array.isArray(state['nexo-commercial-orders']) ? state['nexo-commercial-orders'] : [], quotations = Array.isArray(state['nexo-sales-quotations']) ? state['nexo-sales-quotations'] : [];
+  // Esta conciliación sólo depende de pedidos y cotizaciones: el arranque no
+  // necesita trasladar catálogos, archivos ni el resto del estado operativo.
+  const state = await readStateKeys(db, ['nexo-commercial-orders', 'nexo-sales-quotations']), orders = Array.isArray(state['nexo-commercial-orders']) ? state['nexo-commercial-orders'] : [], quotations = Array.isArray(state['nexo-sales-quotations']) ? state['nexo-sales-quotations'] : [];
   const progressed = orders.filter(order => ['active', 'confirmed', 'purchasing', 'partially_purchased', 'purchased', 'partially_received', 'received', 'delivered', 'completed'].includes(String(order?.status || '').toLowerCase()));
   const origins = new Map();
   for (const order of progressed) for (const quotationId of [...new Set((order.quotationIds || [order.quotationId]).filter(Boolean).map(String))]) origins.set(quotationId, order);
@@ -899,4 +906,4 @@ async function decideApproval(db, id, decision, reviewer) {
   });
 }
 
-module.exports = { STATE_KEYS, openDatabase, readState, readStateKeys, stateEgressDiagnostics, saveState, saveStates, importSnapshot, resetOperationalData, emptyTrainingState, listResource, listAudit, listQuotationHistory, rebuildMaterialized, createApproval, listApprovals, decideApproval, executiveDashboard, operationalAlerts, listClientQuotations, createInternalOrder, updateInternalOrder, activateInternalOrder, registerClientAdvance };
+module.exports = { STATE_KEYS, openDatabase, hasOperationalState, readState, readStateKeys, stateEgressDiagnostics, saveState, saveStates, importSnapshot, resetOperationalData, emptyTrainingState, listResource, listAudit, listQuotationHistory, rebuildMaterialized, createApproval, listApprovals, decideApproval, executiveDashboard, operationalAlerts, listClientQuotations, createInternalOrder, updateInternalOrder, activateInternalOrder, registerClientAdvance };
