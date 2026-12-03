@@ -18,9 +18,9 @@ const ROOT = path.resolve(__dirname, '..');
 const PORT = Number(process.env.BIO_PORT || 8787);
 const HOST = process.env.BIO_HOST || '127.0.0.1';
 const DOF_INDICATORS_URL = 'https://dof.gob.mx/indicadores_detalle.php';
-const MIME = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.mjs': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.json': 'application/json; charset=utf-8', '.svg': 'image/svg+xml', '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.ico': 'image/x-icon', '.pdf': 'application/pdf' };
+const MIME = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.mjs': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.json': 'application/json; charset=utf-8', '.svg': 'image/svg+xml', '.webp': 'image/webp', '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.ico': 'image/x-icon', '.pdf': 'application/pdf' };
 const PUBLIC_ROOT_EXTENSIONS = new Set(['.js', '.css']);
-const PUBLIC_ASSET_EXTENSIONS = new Set(['.js', '.mjs', '.svg', '.png', '.jpg', '.jpeg', '.ico', '.pdf']);
+const PUBLIC_ASSET_EXTENSIONS = new Set(['.js', '.mjs', '.svg', '.png', '.webp', '.jpg', '.jpeg', '.ico', '.pdf']);
 const SECURITY_HEADERS = Object.freeze({
   'X-Content-Type-Options': 'nosniff',
   'X-Frame-Options': 'DENY',

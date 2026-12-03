@@ -9,7 +9,7 @@ const crypto = require('node:crypto');
 const root = path.resolve(__dirname, '..');
 const output = path.join(root, 'public');
 const staticExtensions = new Set(['.js', '.css', '.webmanifest']);
-const assetExtensions = new Set(['.png', '.jpg', '.jpeg', '.svg', '.ico', '.pdf', '.js', '.mjs', '.xlsx']);
+const assetExtensions = new Set(['.png', '.webp', '.jpg', '.jpeg', '.svg', '.ico', '.pdf', '.js', '.mjs', '.xlsx']);
 
 fs.mkdirSync(output, { recursive: true });
 for (const file of fs.readdirSync(root, { withFileTypes: true })) {
@@ -23,17 +23,16 @@ for (const file of fs.readdirSync(root, { withFileTypes: true })) {
 // Los módulos operativos usan una versión derivada de su contenido. Así, una
 // corrección llega de inmediato pero un despliegue sin cambios no obliga a los
 // navegadores a descargar otra vez los mismos bytes.
-const publicIndex = path.join(output, 'index.html');
-if (fs.existsSync(publicIndex)) {
-  let html = fs.readFileSync(publicIndex, 'utf8');
-  const versionedAssets = [...html.matchAll(/(?:^|["'])((?:[a-z0-9-]+)\.js)\?v=[^"']+/gi)].map(match => match[1]);
-  for (const asset of new Set(versionedAssets)) {
-    const source = path.join(root, asset);
-    if (!fs.existsSync(source)) continue;
+for (const page of ['index.html', 'login.html']) {
+  const target = path.join(output, page);
+  if (!fs.existsSync(target)) continue;
+  const html = fs.readFileSync(target, 'utf8').replace(/(["'])((?:assets\/)?[a-z0-9_./-]+\.(?:js|mjs|css|png|webp|svg|ico))(?:\?v=[^"']+)?\1/gi, (match, quote, asset) => {
+    const source = path.resolve(root, asset);
+    if (!source.startsWith(root + path.sep) || !fs.existsSync(source)) return match;
     const version = crypto.createHash('sha256').update(fs.readFileSync(source)).digest('hex').slice(0, 16);
-    html = html.replace(new RegExp(`${asset.replace('.', '\\.')}\\?v=[^"']+`, 'g'), `${asset}?v=${version}`);
-  }
-  fs.writeFileSync(publicIndex, html);
+    return `${quote}${asset}?v=${version}${quote}`;
+  });
+  fs.writeFileSync(target, html);
 }
 
 function copyAssets(source, destination) {

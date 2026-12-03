@@ -19,6 +19,15 @@ const value = (item, ...keys) => keys.map(key => item?.[key]).find(candidate => 
 const timestamp = () => new Date().toISOString();
 const searchKey = value => String(value || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9]/g, '');
 const parseJson = input => typeof input === 'string' ? JSON.parse(input) : input;
+// Sólo vive durante una transacción. Conserva la versión final que pasó las
+// protecciones del servidor, nunca una copia anterior enviada por el cliente.
+const materializationStates = new WeakMap();
+async function materializationState(db, keys = STATE_KEYS) {
+  const saved = materializationStates.get(db) || new Map();
+  const state = await readStateKeys(db, keys.filter(key => !saved.has(key)));
+  for (const key of keys) if (saved.has(key)) state[key] = saved.get(key);
+  return state;
+}
 const canonicalJson = value => {
   if (Array.isArray(value)) return `[${value.map(canonicalJson).join(',')}]`;
   if (value && typeof value === 'object') return `{${Object.keys(value).sort().map(key => `${JSON.stringify(key)}:${canonicalJson(value[key])}`).join(',')}}`;
@@ -284,6 +293,59 @@ async function upsert(db, table, row, conflictColumn = 'id') {
   await db.query(`INSERT INTO ${table} (${columns.join(',')}) VALUES (${placeholders}) ON CONFLICT (${conflictColumn}) DO UPDATE SET ${updates}`, columns.map(column => jsonColumns.has(column) && row[column] != null ? JSON.stringify(row[column]) : row[column]));
 }
 
+const JSON_COLUMNS = new Set(['payload_json', 'before_json', 'after_json', 'detail_json', 'currencies']);
+function rowChunks(rows, maxRows = 250) {
+  const chunks = []; let chunk = [], bytes = 0;
+  for (const row of rows) {
+    const size = Buffer.byteLength(JSON.stringify(row));
+    if (chunk.length && (chunk.length >= maxRows || bytes + size > 512 * 1024)) { chunks.push(chunk); chunk = []; bytes = 0; }
+    chunk.push(row); bytes += size;
+  }
+  if (chunk.length) chunks.push(chunk);
+  return chunks;
+}
+async function insertRows(db, table, rows, conflictColumn = null) {
+  if (!rows.length) return;
+  // Un UPSERT múltiple no puede actualizar dos veces el mismo ID. Mantener la
+  // última fila reproduce las actualizaciones secuenciales anteriores.
+  if (conflictColumn) rows = [...new Map(rows.map(row => [String(row[conflictColumn]), row])).values()];
+  for (const chunk of rowChunks(rows)) {
+    const columns = Object.keys(chunk[0]), args = [];
+    const values = chunk.map(row => `(${columns.map(column => {
+      const value = row[column]; args.push(JSON_COLUMNS.has(column) && value != null ? JSON.stringify(value) : value);
+      return `$${args.length}`;
+    }).join(',')})`);
+    const conflict = conflictColumn ? `(${conflictColumn}) DO UPDATE SET ${columns.filter(column => column !== conflictColumn).map(column => `${column}=EXCLUDED.${column}`).join(',')}` : 'DO NOTHING';
+    await db.query(`INSERT INTO ${table} (${columns.join(',')}) VALUES ${values.join(',')} ON CONFLICT ${conflict}`, args);
+  }
+}
+async function changedMaterializedRows(db, table, rows) {
+  const changed = new Set();
+  for (const chunk of rowChunks(rows)) {
+    const args = [], values = chunk.map(row => { args.push(String(row.id), JSON.stringify(row.payload_json)); return `($${args.length - 1}::text,$${args.length}::jsonb)`; });
+    const result = await db.query(`SELECT incoming.id FROM (VALUES ${values.join(',')}) AS incoming(id,payload_json) LEFT JOIN ${table} AS stored ON stored.id=incoming.id WHERE stored.id IS NULL OR stored.payload_json <> incoming.payload_json`, args);
+    for (const row of result.rows) changed.add(String(row.id));
+  }
+  return rows.filter(row => changed.has(String(row.id)));
+}
+function materializedWriter(db, compare = false) {
+  const tables = new Map();
+  return {
+    put(table, row, conflictColumn = null) {
+      if (!tables.has(table)) tables.set(table, { rows: [], conflictColumn });
+      tables.get(table).rows.push(row);
+    },
+    async flush() {
+      // El orden de primera aparición conserva padres antes de hijos. Los
+      // documentos y eventos no eliminan ni sustituyen la bitácora inmutable.
+      for (const [table, batch] of tables) {
+        const rows = compare && batch.conflictColumn ? await changedMaterializedRows(db, table, batch.rows) : batch.rows;
+        await insertRows(db, table, rows, batch.conflictColumn);
+      }
+    }
+  };
+}
+
 function documentRow(sourceKey, type, item, entityType, relatedId) {
   const folio = String(value(item, 'folio', 'id') || 'SIN-FOLIO');
   return { id: `${type}:${folio}`, source_key: sourceKey, document_type: type, folio, entity_type: entityType, entity_id: String(value(item, 'id', 'folio') || folio), related_id: relatedId ? String(relatedId) : null, status: String(value(item, 'status', 'type') || 'registrado'), issued_at: value(item, 'createdAtISO', 'createdAt', 'date', 'appliedAt', 'deliveredAt'), payload_json: item, updated_at: timestamp() };
@@ -306,7 +368,7 @@ async function rebuildMaterialized(db) {
     // función nativa de PostgreSQL.
     if (!(/pg_advisory_xact_lock/.test(error?.message || '') && /pg-mem/i.test(error?.message || ''))) throw error;
   }
-  const state = await readState(db), updated = timestamp();
+  const state = await materializationState(db), updated = timestamp();
   const ids = {
     products: new Set((state['nexo-products'] || []).map(item => String(value(item, 'id', 'sku', 'number')))),
     quotations: new Set((state['nexo-sales-quotations'] || []).map(item => String(item.id))),
@@ -320,10 +382,10 @@ async function rebuildMaterialized(db) {
   // tabla, incluso si una instantánea de estado ya no contiene el evento.
   const materializedTables = ['internal_order_item_sources', 'internal_order_quotations', 'quotation_items', 'client_order_items', 'supplier_order_lines', 'documents', 'movements', 'order_lines', 'supplier_invoices', 'receipts', 'customer_invoices', 'shipments', 'supplier_orders', 'requisitions', 'client_orders', 'quotations', 'price_loads', 'price_catalog_entries', 'product_supplier_relations', 'fx_records', 'clients', 'products', 'suppliers'];
   for (const table of materializedTables) await db.query(`DELETE FROM ${table}`);
-  const put = (table, row) => insert(db, table, row);
+  const writer = materializedWriter(db), put = (table, row) => writer.put(table, row);
 
   const access = state['nexo-access-v1'] || {};
-  for (const item of access.users || []) await db.query('INSERT INTO users(id,name,email,role,status,seller_number,payload_json,updated_at) VALUES($1,$2,$3,$4,$5,$6,$7,$8) ON CONFLICT(id) DO UPDATE SET name=EXCLUDED.name,email=EXCLUDED.email,role=EXCLUDED.role,status=EXCLUDED.status,seller_number=EXCLUDED.seller_number,payload_json=EXCLUDED.payload_json,updated_at=EXCLUDED.updated_at', [String(item.id), String(item.name || ''), String(item.email || ''), String(item.role || 'seller'), String(item.status || 'active'), item.sellerNumber || null, JSON.stringify(item), item.updatedAt || item.createdAt || updated]);
+  for (const item of access.users || []) writer.put('users', { id: String(item.id), name: String(item.name || ''), email: String(item.email || ''), role: String(item.role || 'seller'), status: String(item.status || 'active'), seller_number: item.sellerNumber || null, payload_json: item, updated_at: item.updatedAt || item.createdAt || updated }, 'id');
   for (const [index, item] of (access.audit || []).entries()) await put('audit_events', auditRow('nexo-access-v1', 'access', item, index));
 
   for (const item of state['nexo-products'] || []) { const sku = value(item, 'sku'), productNumber = value(item, 'number', 'productNumber'), name = String(value(item, 'name', 'description') || 'Sin nombre'); await put('products', { id: String(value(item, 'id', 'sku', 'number')), sku, product_number: productNumber, name, search_key: searchKey([productNumber, sku, name].join(' ')), supplier_id: value(item, 'supplierId'), unit: value(item, 'unit'), currency: String(value(item, 'currency', 'priceCurrency') || 'MXN'), price: number(item.price), warehouse_1: number(value(item, 'a1', 'warehouse1')), warehouse_2: number(value(item, 'a2', 'warehouse2')), payload_json: item, updated_at: updated }); }
@@ -366,6 +428,7 @@ async function rebuildMaterialized(db) {
   const fx = state['nexo-fx-v1'] || {};
   for (const [index, item] of (fx.records || []).entries()) await put('fx_records', { id: String(value(item, 'id') || `FX-${index}`), rate_date: value(item, 'rateDate', 'date'), source: value(item, 'source'), method: value(item, 'method'), usd: number(item.rates?.USD ?? item.USD), cad: number(item.rates?.CAD ?? item.CAD), eur: number(item.rates?.EUR ?? item.EUR), payload_json: item, updated_at: updated });
   for (const [index, item] of (fx.audit || []).entries()) await put('audit_events', auditRow('nexo-fx-v1', 'currency', item, index));
+  await writer.flush();
 }
 
 // Las divisas cambian con frecuencia y sólo alimentan su propia vista
@@ -398,24 +461,24 @@ async function lockMaterialized(db) {
 }
 
 async function materializeProductsIncrementally(db, state) {
-  const items = state['nexo-products'] || [], updated = timestamp(), existing = new Map((await db.query('SELECT id,payload_json FROM products')).rows.map(row => [String(row.id), parseJson(row.payload_json)]));
+  const items = state['nexo-products'] || [], updated = timestamp(), writer = materializedWriter(db, true);
   for (const item of items) {
     const id = String(value(item, 'id', 'sku', 'number'));
-    if (canonicalJson(existing.get(id)) === canonicalJson(item)) continue;
     const sku = value(item, 'sku'), productNumber = value(item, 'number', 'productNumber'), name = String(value(item, 'name', 'description') || 'Sin nombre');
-    await upsert(db, 'products', { id, sku, product_number: productNumber, name, search_key: searchKey([productNumber, sku, name].join(' ')), supplier_id: value(item, 'supplierId'), unit: value(item, 'unit'), currency: String(value(item, 'currency', 'priceCurrency') || 'MXN'), price: number(item.price), warehouse_1: number(value(item, 'a1', 'warehouse1')), warehouse_2: number(value(item, 'a2', 'warehouse2')), payload_json: item, updated_at: updated });
+    writer.put('products', { id, sku, product_number: productNumber, name, search_key: searchKey([productNumber, sku, name].join(' ')), supplier_id: value(item, 'supplierId'), unit: value(item, 'unit'), currency: String(value(item, 'currency', 'priceCurrency') || 'MXN'), price: number(item.price), warehouse_1: number(value(item, 'a1', 'warehouse1')), warehouse_2: number(value(item, 'a2', 'warehouse2')), payload_json: item, updated_at: updated }, 'id');
   }
+  await writer.flush();
   const ids = items.map(item => String(value(item, 'id', 'sku', 'number')));
   if (ids.length) await db.query('DELETE FROM products WHERE NOT (id = ANY($1::text[])) AND id NOT IN (SELECT product_id FROM product_supplier_relations)', [ids]);
 }
 
 async function materializeRelationsIncrementally(db, state) {
-  const items = state['nexo-product-supplier-relations'] || [], updated = timestamp(), existing = new Map((await db.query('SELECT id,payload_json FROM product_supplier_relations')).rows.map(row => [String(row.id), parseJson(row.payload_json)]));
+  const items = state['nexo-product-supplier-relations'] || [], updated = timestamp(), writer = materializedWriter(db, true);
   for (const item of items) {
     const id = String(item.id);
-    if (canonicalJson(existing.get(id)) === canonicalJson(item)) continue;
-    await upsert(db, 'product_supplier_relations', { id, product_id: String(item.productId), supplier_id: String(item.supplierId), supplier_sku: String(item.supplierSku), supplier_description: value(item, 'supplierDescription'), purchase_unit: value(item, 'purchaseUnit'), purchase_price: number(item.purchasePrice), currency: String(item.currency || 'MXN'), lead_time_days: number(item.leadTimeDays), minimum_order_quantity: number(item.minimumOrderQuantity), is_active: item.active !== false, is_preferred: Boolean(item.preferred), valid_from: value(item, 'validFrom'), valid_to: value(item, 'validTo'), created_by: value(item, 'createdBy'), created_at: value(item, 'createdAt') || updated, updated_by: value(item, 'updatedBy'), payload_json: item, updated_at: value(item, 'updatedAt') || updated });
+    writer.put('product_supplier_relations', { id, product_id: String(item.productId), supplier_id: String(item.supplierId), supplier_sku: String(item.supplierSku), supplier_description: value(item, 'supplierDescription'), purchase_unit: value(item, 'purchaseUnit'), purchase_price: number(item.purchasePrice), currency: String(item.currency || 'MXN'), lead_time_days: number(item.leadTimeDays), minimum_order_quantity: number(item.minimumOrderQuantity), is_active: item.active !== false, is_preferred: Boolean(item.preferred), valid_from: value(item, 'validFrom'), valid_to: value(item, 'validTo'), created_by: value(item, 'createdBy'), created_at: value(item, 'createdAt') || updated, updated_by: value(item, 'updatedBy'), payload_json: item, updated_at: value(item, 'updatedAt') || updated });
   }
+  await writer.flush();
   const ids = items.map(item => String(item.id));
   if (ids.length) await db.query('DELETE FROM product_supplier_relations WHERE NOT (id = ANY($1::text[]))', [ids]);
   else await db.query('DELETE FROM product_supplier_relations');
@@ -423,30 +486,22 @@ async function materializeRelationsIncrementally(db, state) {
 
 async function materializeOperationsIncrementally(db, state) {
   const operations = state['nexo-order-operations-v1'] || {}, updated = timestamp();
-  const ids = {
-    products: new Set((state['nexo-products'] || []).map(item => String(value(item, 'id', 'sku', 'number')))),
-    quotations: new Set((state['nexo-sales-quotations'] || []).map(item => String(item.id))),
-    clientOrders: new Set((state['nexo-commercial-orders'] || []).map(item => String(item.id))),
-    requisitions: new Set((operations.requisitions || []).map(item => String(item.id))),
-    supplierOrders: new Set((operations.supplierOrders || []).map(item => String(item.id))),
-    suppliers: new Set((state['nexo-suppliers'] || []).map(item => String(value(item, 'id', 'code'))))
-  };
+  const references = (await db.query("SELECT 'products' AS kind,id FROM products UNION ALL SELECT 'quotations' AS kind,id FROM quotations UNION ALL SELECT 'clientOrders' AS kind,id FROM client_orders UNION ALL SELECT 'suppliers' AS kind,id FROM suppliers")).rows;
+  const ids = Object.fromEntries(['products','quotations','clientOrders','suppliers'].map(kind => [kind,new Set(references.filter(row => row.kind === kind).map(row => String(row.id)))]));
+  ids.requisitions = new Set((operations.requisitions || []).map(item => String(item.id)));
+  ids.supplierOrders = new Set((operations.supplierOrders || []).map(item => String(item.id)));
   const linked = (id, collection) => id != null && collection.has(String(id)) ? String(id) : null;
   const mutableTables = ['requisitions', 'order_lines', 'supplier_orders', 'supplier_order_lines', 'supplier_invoices', 'receipts', 'customer_invoices', 'shipments'];
-  const existing = {};
-  for (const table of mutableTables) existing[table] = new Map((await db.query(`SELECT id,payload_json FROM ${table}`)).rows.map(row => [String(row.id), parseJson(row.payload_json)]));
-  existing.documents = new Map((await db.query("SELECT id,payload_json FROM documents WHERE source_key='nexo-order-operations-v1'")).rows.map(row => [String(row.id), parseJson(row.payload_json)]));
-  existing.movements = new Map((await db.query('SELECT id,payload_json FROM movements')).rows.map(row => [String(row.id), parseJson(row.payload_json)]));
-  const existingAudit = new Set((await db.query("SELECT id FROM audit_events WHERE source_key='nexo-order-operations-v1'")).rows.map(row => String(row.id)));
+  const writer = materializedWriter(db, true);
   const currentIds = Object.fromEntries(mutableTables.map(table => [table, new Set()]));
   const documentIds = new Set();
   const sync = async (table, row) => {
     const id = String(row.id); currentIds[table].add(id);
-    if (canonicalJson(existing[table].get(id)) !== canonicalJson(row.payload_json)) await upsert(db, table, row);
+    writer.put(table, row, 'id');
   };
   const syncDocument = async row => {
     const id = String(row.id); documentIds.add(id);
-    if (canonicalJson(existing.documents.get(id)) !== canonicalJson(row.payload_json)) await upsert(db, 'documents', row);
+    writer.put('documents', row, 'id');
   };
   const removeMissing = async (table, values, condition = '') => {
     const list = [...values];
@@ -461,25 +516,25 @@ async function materializeOperationsIncrementally(db, state) {
   for (const item of operations.supplierOrderLines || []) if (ids.supplierOrders.has(String(item.supplierOrderId))) await sync('supplier_order_lines', { id: String(item.id), supplier_order_id: String(item.supplierOrderId), requisition_id: linked(value(item, 'requisitionId'), ids.requisitions), order_line_id: linked(value(item, 'orderLineId'), lineIds), quantity: number(item.quantity), unit_price: number(item.unitPrice), payload_json: item, updated_at: updated });
   for (const item of operations.supplierInvoices || []) { await sync('supplier_invoices', { id: String(value(item, 'id', 'folio')), folio: value(item, 'folio', 'id'), supplier_name: value(item, 'supplierName'), currency: String(value(item, 'currency') || 'MXN'), amount_original: number(value(item, 'amountOriginal', 'amount')), exchange_rate: number(item.exchangeRate), total_mxn: number(item.totalMXN), invoice_date: value(item, 'date'), payload_json: item, updated_at: updated }); await syncDocument(documentRow('nexo-order-operations-v1', 'supplier_invoice', item, 'supplier_invoice', (item.supplierOrderIds || [])[0])); }
   for (const item of operations.receipts || []) { await sync('receipts', { id: String(item.id), supplier_order_id: linked(value(item, 'supplierOrderId'), ids.supplierOrders), requisition_id: linked(value(item, 'requisitionId'), ids.requisitions), receipt_type: value(item, 'type'), receipt_date: value(item, 'date'), user_name: value(item, 'user'), payload_json: item, updated_at: updated }); await syncDocument(documentRow('nexo-order-operations-v1', 'receipt', item, 'receipt', item.supplierOrderId)); }
-  for (const item of operations.inventoryMovements || []) { const row = { id: String(item.id), movement_type: String(value(item, 'type') || 'movimiento'), product_id: value(item, 'productId'), reference: value(item, 'sourceDocumentId', 'requisitionId'), quantity: number(item.quantity), warehouse_id: value(item, 'warehouseId'), occurred_at: value(item, 'at'), user_name: value(item, 'user'), payload_json: item, updated_at: updated }; if (canonicalJson(existing.movements.get(row.id)) !== canonicalJson(item)) await upsert(db, 'movements', row); }
+  for (const item of operations.inventoryMovements || []) { const row = { id: String(item.id), movement_type: String(value(item, 'type') || 'movimiento'), product_id: value(item, 'productId'), reference: value(item, 'sourceDocumentId', 'requisitionId'), quantity: number(item.quantity), warehouse_id: value(item, 'warehouseId'), occurred_at: value(item, 'at'), user_name: value(item, 'user'), payload_json: item, updated_at: updated }; writer.put('movements', row, 'id'); }
   for (const item of operations.customerInvoices || []) { await sync('customer_invoices', { id: String(value(item, 'id', 'folio')), folio: value(item, 'folio', 'id'), requisition_id: linked(value(item, 'requisitionId'), ids.requisitions), invoice_type: value(item, 'type'), currency: String(value(item, 'currency') || 'MXN'), amount: number(item.amount), invoice_date: value(item, 'date'), payload_json: item, updated_at: updated }); await syncDocument(documentRow('nexo-order-operations-v1', 'customer_invoice', item, 'customer_invoice', item.requisitionId)); }
   for (const item of operations.shipments || []) { await sync('shipments', { id: String(value(item, 'id', 'folio')), folio: value(item, 'folio', 'id'), requisition_id: linked(value(item, 'requisitionId'), ids.requisitions), shipment_type: value(item, 'type'), shipment_date: value(item, 'date'), delivered_at: value(item, 'deliveredAt'), payload_json: item, updated_at: updated }); await syncDocument(documentRow('nexo-order-operations-v1', 'shipment', item, 'shipment', item.requisitionId)); }
-  for (const [index, item] of (operations.auditLog || []).entries()) { const row = auditRow('nexo-order-operations-v1', 'operation', item, index); if (!existingAudit.has(String(row.id))) await insert(db, 'audit_events', row); }
+  for (const [index, item] of (operations.auditLog || []).entries()) { const row = auditRow('nexo-order-operations-v1', 'operation', item, index); writer.put('audit_events', row); }
+  await writer.flush();
   for (const table of mutableTables) await removeMissing(table, currentIds[table]);
   await removeMissing('documents', documentIds, "source_key='nexo-order-operations-v1'");
 }
 
 async function materializeAccessIncrementally(db, access) {
-  const existing = new Map((await db.query('SELECT id,payload_json FROM users')).rows.map(row => [String(row.id), parseJson(row.payload_json)]));
+  const writer = materializedWriter(db, true);
   for (const item of access.users || []) {
-    if (canonicalJson(existing.get(String(item.id))) === canonicalJson(item)) continue;
-    await upsert(db, 'users', { id: String(item.id), name: String(item.name || ''), email: String(item.email || ''), role: String(item.role || 'seller'), status: String(item.status || 'active'), seller_number: item.sellerNumber || null, payload_json: item, updated_at: item.updatedAt || item.createdAt || timestamp() });
+    writer.put('users', { id: String(item.id), name: String(item.name || ''), email: String(item.email || ''), role: String(item.role || 'seller'), status: String(item.status || 'active'), seller_number: item.sellerNumber || null, payload_json: item, updated_at: item.updatedAt || item.createdAt || timestamp() }, 'id');
   }
-  const auditIds = new Set((await db.query("SELECT id FROM audit_events WHERE source_key='nexo-access-v1'")).rows.map(row => String(row.id)));
   for (const [index, item] of (access.audit || []).entries()) {
     const row = auditRow('nexo-access-v1', 'access', item, index);
-    if (!auditIds.has(String(row.id))) { await insert(db, 'audit_events', row); auditIds.add(String(row.id)); }
+    writer.put('audit_events', row);
   }
+  await writer.flush();
 }
 
 async function materializeChangedStates(db, stateKeys) {
@@ -490,11 +545,7 @@ async function materializeChangedStates(db, stateKeys) {
   // cargas masivas son, con diferencia, los estados más grandes y no participan
   // en la salida de almacén. Leer sólo las dependencias reales reduce tiempo y
   // egress entre PostgreSQL y la función serverless.
-  const requiredKeys = new Set(keys);
-  if (keys.has('nexo-order-operations-v1')) {
-    ['nexo-products', 'nexo-sales-quotations', 'nexo-commercial-orders', 'nexo-suppliers'].forEach(key => requiredKeys.add(key));
-  }
-  const state = await readStateKeys(db, [...requiredKeys]);
+  const state = await materializationState(db, [...keys]);
   if (keys.has('nexo-access-v1')) await materializeAccessIncrementally(db, state['nexo-access-v1'] || {});
   if (keys.has('nexo-products')) await materializeProductsIncrementally(db, state);
   if (keys.has('nexo-product-supplier-relations')) await materializeRelationsIncrementally(db, state);
@@ -504,9 +555,11 @@ async function materializeChangedStates(db, stateKeys) {
 
 async function transaction(db, task) {
   const client = typeof db.connect === 'function' ? await db.connect() : db;
+  const prior = materializationStates.get(client);
+  materializationStates.set(client, new Map(prior));
   try { await client.query('BEGIN'); const result = await task(client); await client.query('COMMIT'); return result; }
   catch (error) { await client.query('ROLLBACK'); throw error; }
-  finally { client.release?.(); }
+  finally { if (prior) materializationStates.set(client, prior); else materializationStates.delete(client); client.release?.(); }
 }
 
 async function appendLedger(db, event) {
@@ -573,6 +626,7 @@ async function writeState(client, stateKey, payload, actor = 'Sistema', actorId 
   const revision = result.rows[0], payloadHash = digest(canonicalJson(payload)), commitId = `STATE:${storageKey}:${revision.revision}`;
   await client.query('INSERT INTO state_commits(id,state_key,revision,payload_hash,previous_hash,actor_name,committed_at) VALUES($1,$2,$3,$4,(SELECT payload_hash FROM state_commits WHERE state_key=$2 ORDER BY revision DESC LIMIT 1),$5,$6) ON CONFLICT(state_key,revision) DO NOTHING', [commitId, storageKey, revision.revision, payloadHash, actor, updated]);
   await appendLedger(client, { id: commitId, eventType: workspace === 'training' ? 'training_state_committed' : 'state_committed', entityType: 'state', entityId: storageKey, actorId, actorName: actor, detail: { revision: revision.revision, payloadHash, workspace } });
+  materializationStates.get(client)?.set(storageKey, payload);
   return revision;
 }
 
