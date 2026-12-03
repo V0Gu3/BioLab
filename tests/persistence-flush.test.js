@@ -20,7 +20,7 @@ test('reconciliar un 409 no confirma escrituras rechazadas ni permite continuar 
   const code = source.slice(source.indexOf('  async function flushPending('), source.indexOf('  function queue('));
   const pending = new Map([['quotes', []], ['orders', []]]), status = { connected: true, error: null };
   let requests = 0, reconciliations = 0;
-  const context = vm.createContext({ pending, status, timer: null, actor: () => 'QA', workspaceHeaders: () => ({}), safePayload: (_key, value) => value, writableKeys: new Set(), notify() {}, bootstrapMeta: () => null, saveBootstrapMeta() {}, bootstrap: async () => { reconciliations++; status.error = null; }, console: { warn() {} }, fetch: async () => { requests++; return { ok: false, status: 409, json: async () => ({ error: 'El pedido está protegido' }) }; } });
+  const context = vm.createContext({ pending, status, timer: null, actor: () => 'QA', workspaceHeaders: () => ({}), safePayload: (_key, value) => value, packBody: async payload => ({body:JSON.stringify(payload),headers:{}}), writableKeys: new Set(), notify() {}, bootstrapMeta: () => null, saveBootstrapMeta() {}, bootstrap: async () => { reconciliations++; status.error = null; }, console: { warn() {} }, fetch: async () => { requests++; return { ok: false, status: 409, json: async () => ({ error: 'El pedido está protegido' }) }; } });
   vm.runInContext(code, context);
   await assert.rejects(context.flushPending({ throwOnError: true }), /pedido está protegido/);
   assert.equal(requests, 1); assert.equal(reconciliations, 1);

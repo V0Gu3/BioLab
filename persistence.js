@@ -26,6 +26,18 @@
     if (key === 'nexo-fx-v1') delete copy.banxicoToken;
     return copy;
   };
+  async function packBody(payload) {
+    const plain = JSON.stringify(payload);
+    // La alternativa sin compresión se decide antes de enviar. Nunca repetir
+    // en JSON plano una solicitud cuyo resultado de red sea incierto.
+    if (!root.CompressionStream || !root.Blob || !root.Response) return { body: plain, headers: {} };
+    try {
+      const blob = new root.Blob([plain], { type: 'application/json' });
+      if (blob.size <= 32 * 1024) return { body: plain, headers: {} };
+      const body = await new root.Response(blob.stream().pipeThrough(new root.CompressionStream('gzip'))).arrayBuffer();
+      return body.byteLength < blob.size ? { body, headers: { 'Content-Encoding': 'gzip' } } : { body: plain, headers: {} };
+    } catch { return { body: plain, headers: {} }; }
+  }
   const renderStatus = () => {
     const element = root.document?.querySelector('#persistenceStatus'); if (!element) return;
     element.classList.toggle('connected', status.connected && !status.error); element.classList.toggle('error', Boolean(status.error));
@@ -138,7 +150,8 @@
       const failed = [], results = [];
       if (entries.length > 1) {
         try {
-          const response = await fetch('/api/state-batch', { method: 'PUT', headers: { 'Content-Type': 'application/json', 'X-Bio-User': actor(), ...workspaceHeaders() }, body: JSON.stringify({ state: Object.fromEntries(entries.map(([key, payload]) => [key, safePayload(key, payload)])) }) });
+          const packed = await packBody({ state: Object.fromEntries(entries.map(([key, payload]) => [key, safePayload(key, payload)])) });
+          const response = await fetch('/api/state-batch', { method: 'PUT', headers: { 'Content-Type': 'application/json', 'X-Bio-User': actor(), ...workspaceHeaders(), ...packed.headers }, body: packed.body });
           const detail = await response.json().catch(() => ({}));
           if (!response.ok) throw Object.assign(new Error(detail.error || 'No fue posible sincronizar el lote de cambios.'), { status: response.status });
           entries.forEach(([key, payload]) => results.push({ key, payload, result: { revision: detail.revisions?.[key] } }));
@@ -146,7 +159,8 @@
       } else {
         const [key, payload] = entries[0];
         try {
-          const response = await fetch(`/api/state/${encodeURIComponent(key)}`, { method: 'PUT', headers: { 'Content-Type': 'application/json', 'X-Bio-User': actor(), ...workspaceHeaders() }, body: JSON.stringify({ payload: safePayload(key, payload) }) });
+          const packed = await packBody({ payload: safePayload(key, payload) });
+          const response = await fetch(`/api/state/${encodeURIComponent(key)}`, { method: 'PUT', headers: { 'Content-Type': 'application/json', 'X-Bio-User': actor(), ...workspaceHeaders(), ...packed.headers }, body: packed.body });
           const detail = await response.json().catch(() => ({}));
           if (!response.ok) throw Object.assign(new Error(detail.error || `No fue posible sincronizar ${key}.`), { status: response.status });
           results.push({ key, payload, result: detail });
@@ -173,6 +187,9 @@
           // temporalmente el bloqueo transaccional. Reintentarlo de inmediato
           // sólo forma una cola de 504; se conserva para el siguiente flush.
           if (error.status === 504) deferRetry = true;
+          // Una desconexión o un 5xx puede ocurrir después de guardar. Conservar
+          // el pendiente sin reenviarlo inmediatamente ni cambiar su formato.
+          if (!error.status || error.status >= 500 || [400, 401, 413, 415].includes(error.status)) deferRetry = true;
           failed.push([key, payload]); lastError = error;
       }
       entries = failed;

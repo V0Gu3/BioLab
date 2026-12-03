@@ -1,5 +1,6 @@
 'use strict';
 const http = require('node:http');
+const { readJson } = require('./request-body');
 const fs = require('node:fs');
 const path = require('node:path');
 const crypto = require('node:crypto');
@@ -126,15 +127,6 @@ function isPublicFile(relative) {
   return parts.length === 1 ? PUBLIC_ROOT_EXTENSIONS.has(extension) : parts[0] === 'assets' && PUBLIC_ASSET_EXTENSIONS.has(extension);
 }
 
-function readJson(request, maxBytes = 15 * 1024 * 1024) {
-  return new Promise((resolve, reject) => {
-    let size = 0, body = '';
-    request.setEncoding('utf8');
-    request.on('data', chunk => { size += Buffer.byteLength(chunk); if (size > maxBytes) { reject(Object.assign(new Error('La solicitud supera el límite permitido.'), { status: 413 })); request.destroy(); } else body += chunk; });
-    request.on('end', () => { try { resolve(body ? JSON.parse(body) : {}); } catch { reject(Object.assign(new Error('El cuerpo JSON no es válido.'), { status: 400 })); } });
-    request.on('error', reject);
-  });
-}
 
 function roleForActor(state, actor) {
   const users = state?.['nexo-access-v1']?.users || [], match = users.find(user => String(user.name || '').trim().toLowerCase() === String(actor || '').trim().toLowerCase());
