@@ -52,7 +52,7 @@ test('los guardados y permisos evitan descargar estados completos innecesarios',
   assert.match(db, /createInternalOrder[\s\S]*?readStateKeys/);
   assert.doesNotMatch(app, /bio:persistence-changed[^\n]*refreshOperationalInsights/);
   assert.match(app, /operationalInsightsLastRefresh<30000/);
-  assert.match(app, /view==='panel'\)refreshOperationalInsights/);
+  assert.match(app, /view\s*===\s*'panel'\)\s*refreshOperationalInsights/);
 });
 
 test('las condiciones comerciales predeterminadas se sincronizan y se versionan sin alterar cotizaciones previas', () => {

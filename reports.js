@@ -86,7 +86,7 @@
     if (event.target.closest('#internalOrdersExport')) { event.preventDefault(); return exportReport(); }
     if (event.target.closest('[data-view="reportesView"]')) return load();
   }
-  // La navegación interna usa replaceState, que no emite hashchange. La
+  // Los clics internos usan pushState; Atrás y Adelante emiten hashchange. La
   // delegación también conserva la descarga si se vuelve a dibujar el botón.
   document.addEventListener('click', handleReportAction);
   function setSearchContext(message = '') { const context = $('#internalOrdersSearchContext'); context.textContent = message; context.hidden = !message; }

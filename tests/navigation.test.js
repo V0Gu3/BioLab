@@ -40,11 +40,11 @@ test('las flechas contraen y expanden cada submenú y conservan la preferencia',
 test('una recarga conserva la sección activa y la posición de lectura', () => {
   const js = fs.readFileSync(require.resolve('../app.js'), 'utf8');
   assert.match(js, /NAVIGATION_STATE_STORAGE_KEY='nexo-navigation-state-v1'/);
-  assert.match(js, /saveNavigationState\(view,0\)/);
-  assert.match(js, /history\.replaceState\(null,'',link\.hash\)/);
+  assert.match(js, /saveNavigationState\(view, scrollY\)/);
+  assert.match(js, /history\.pushState\(entry, '', hash\)/);
   assert.match(js, /window\.addEventListener\('pagehide'/);
   assert.match(js, /restoreNavigationState\(\)/);
-  assert.match(js, /window\.scrollTo\(\{top:scrollY,behavior:'auto'\}\)/);
+  assert.match(js, /behavior: mode === 'push' \? 'smooth' : 'auto'/);
 });
 
 test('editar una cotización abre una revisión auditable y la conversión se identifica como pedido interno', () => {

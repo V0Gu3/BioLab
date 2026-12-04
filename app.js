@@ -954,9 +954,66 @@ const savedNavGroups=readNavGroupState();
 document.querySelectorAll('.nav-group[data-nav-group]').forEach(group=>setNavGroupExpanded(group,savedNavGroups[group.dataset.navGroup]??true,false));
 document.addEventListener('click',e=>{const chevron=e.target.closest('.nav-chevron');if(!chevron||chevron.closest('.nav-group-toggle'))return;e.preventDefault();e.stopPropagation();const group=chevron.closest('.nav-group[data-nav-group]');setNavGroupExpanded(group,!group.classList.contains('expanded'))});
 document.querySelectorAll('.nav-group[data-nav-group] > .nav-item').forEach(link=>link.addEventListener('keydown',e=>{if(!['ArrowLeft','ArrowRight'].includes(e.key))return;e.preventDefault();setNavGroupExpanded(link.closest('.nav-group'),e.key==='ArrowRight')}));
-document.querySelectorAll('[data-view]').forEach(link=>link.addEventListener('click',e=>{e.preventDefault(); const view=link.dataset.view; document.querySelectorAll('main > .page').forEach(page=>page.classList.toggle('view-page',page.id!==view)); document.querySelectorAll('.nav-item[data-view],.nav-subitem[data-view]').forEach(item=>item.classList.toggle('active',item===link)); const parentGroup=link.closest('.nav-group'); if(parentGroup && link.classList.contains('nav-subitem')){parentGroup.querySelector('.nav-item').classList.add('active');setNavGroupExpanded(parentGroup,true)} $('.crumb strong').textContent=link.textContent.trim().replace(/^\d+/,'').replace(/8$/,'').trim(); saveNavigationState(view,0); if(link.hash)history.replaceState(null,'',link.hash); if(view==='panel')refreshOperationalInsights(); window.scrollTo({top:0,behavior:'smooth'}); }));
-const restoreNavigationState=()=>{const saved=readNavigationState(),view=String(saved?.view||'');const link=view&&document.querySelector(`.nav-item[data-view="${view}"],.nav-subitem[data-view="${view}"]`);if(!link||link.hidden)return;link.click();const scrollY=Math.max(0,Number(saved.scrollY)||0);if(scrollY)requestAnimationFrame(()=>window.scrollTo({top:scrollY,behavior:'auto'}));};
-window.addEventListener('pagehide',()=>{const active=document.querySelector('.nav-item.active[data-view],.nav-subitem.active[data-view]');if(active)saveNavigationState(active.dataset.view,window.scrollY)});
+let activeNavigationView = '';
+let activeNavigationHash = '';
+const navigationLinks = () => [...document.querySelectorAll('.nav-item[data-view],.nav-subitem[data-view],[data-workspace-guide][data-view]')];
+const navigationLink = view => navigationLinks().find(link => link.dataset.view === view && !link.hidden);
+const navigationHash = link => link.hash || `#${link.dataset.view}`;
+const navigationScope = () => `${navigationStateKey()}:${window.__BIO_TRAINING__ === true ? 'training' : 'operational'}`;
+const navigationEntry = (view, scrollY) => ({ ...history.state, bioNavigation: { view, scrollY: Math.max(0, Number(scrollY) || 0), scope: navigationScope() } });
+function showNavigationView(requestedLink, { mode = 'push', scrollY = 0 } = {}) {
+  const view = requestedLink?.dataset.view, link = navigationLink(view);
+  if (!link || !document.querySelectorAll('main > .page').length || ![...document.querySelectorAll('main > .page')].some(page => page.id === view)) return false;
+  if (mode === 'push' && activeNavigationView && activeNavigationView !== view) {
+    history.replaceState(navigationEntry(activeNavigationView, window.scrollY), '');
+  }
+  document.querySelectorAll('main > .page').forEach(page => page.classList.toggle('view-page', page.id !== view));
+  document.querySelectorAll('.nav-item[data-view],.nav-subitem[data-view]').forEach(item => item.classList.toggle('active', item === link));
+  const parentGroup = link.closest('.nav-group');
+  if (parentGroup && link.classList.contains('nav-subitem')) { parentGroup.querySelector('.nav-item').classList.add('active'); setNavGroupExpanded(parentGroup,true); }
+  $('.crumb strong').textContent = link.textContent.trim().replace(/^\d+/, '').replace(/8$/, '').trim();
+  const hash = navigationHash(link), entry = navigationEntry(view, scrollY);
+  if (mode === 'push' && activeNavigationView && activeNavigationView !== view) history.pushState(entry, '', hash);
+  else history.replaceState(entry, '', hash);
+  activeNavigationView = view; activeNavigationHash = hash;
+  saveNavigationState(view, scrollY);
+  if (view === 'panel') refreshOperationalInsights();
+  window.scrollTo({ top: Math.max(0, Number(scrollY) || 0), behavior: mode === 'push' ? 'smooth' : 'auto' });
+  return true;
+}
+document.querySelectorAll('[data-view]').forEach(link => link.addEventListener('click', event => { event.preventDefault(); showNavigationView(link); }));
+const restoreNavigationState = () => {
+  const saved = readNavigationState(), fromHash = navigationLinks().find(link => navigationHash(link) === window.location.hash && !link.hidden);
+  const link = fromHash || navigationLink(String(saved?.view || '')) || navigationLink('panel');
+  if (!link) return;
+  const state = history.state?.bioNavigation;
+  const scrollY = state?.scope === navigationScope() && state.view === link.dataset.view ? state.scrollY : saved?.view === link.dataset.view ? saved.scrollY : 0;
+  showNavigationView(link, { mode: 'replace', scrollY });
+};
+const restoreHistoryView = () => {
+  const link = navigationLinks().find(item => navigationHash(item) === window.location.hash && !item.hidden) || navigationLink('panel');
+  if (!link || (activeNavigationView === link.dataset.view && activeNavigationHash === window.location.hash)) return;
+  const state = history.state?.bioNavigation;
+  const scrollY = state?.scope === navigationScope() && state.view === link.dataset.view ? state.scrollY : 0;
+  // No simular un clic: los botones de "Nuevo" reinician sus formularios.
+  showNavigationView(link, { mode: 'replace', scrollY });
+};
+window.addEventListener('popstate', restoreHistoryView);
+window.addEventListener('hashchange', restoreHistoryView);
+if ('scrollRestoration' in history) history.scrollRestoration = 'manual';
+let navigationScrollFrame = 0;
+window.addEventListener('scroll', () => {
+  if (navigationScrollFrame || !activeNavigationView || window.location.hash !== activeNavigationHash) return;
+  navigationScrollFrame = requestAnimationFrame(() => {
+    navigationScrollFrame = 0;
+    if (window.location.hash !== activeNavigationHash) return;
+    history.replaceState(navigationEntry(activeNavigationView, window.scrollY), '');
+    saveNavigationState(activeNavigationView, window.scrollY);
+  });
+}, { passive: true });
+window.addEventListener('pagehide', () => {
+  if (activeNavigationView) { saveNavigationState(activeNavigationView, window.scrollY); history.replaceState(navigationEntry(activeNavigationView, window.scrollY), ''); }
+});
 const mobileMenuButton=document.querySelector('.mobile-menu'),sidebarBackdrop=$('#sidebarBackdrop'),setMobileMenuOpen=open=>{document.body.classList.toggle('sidebar-open',open);mobileMenuButton?.setAttribute('aria-expanded',String(open));sidebarBackdrop?.setAttribute('aria-hidden',String(!open))};mobileMenuButton?.setAttribute('aria-controls','mainSidebar');mobileMenuButton?.setAttribute('aria-expanded','false');mobileMenuButton?.addEventListener('click',()=>setMobileMenuOpen(!document.body.classList.contains('sidebar-open')));sidebarBackdrop?.addEventListener('click',()=>setMobileMenuOpen(false));document.querySelectorAll('.sidebar [data-view]').forEach(link=>link.addEventListener('click',()=>setMobileMenuOpen(false)));document.addEventListener('keydown',event=>{if(event.key==='Escape')setMobileMenuOpen(false)});
 document.querySelectorAll('[data-mobile-view]').forEach(button=>button.addEventListener('click',()=>document.querySelector(`.nav-item[data-view="${button.dataset.mobileView}"],.nav-subitem[data-view="${button.dataset.mobileView}"]`)?.click()));document.querySelectorAll('[data-mobile-action]').forEach(button=>button.addEventListener('click',()=>openMovementDialog(button.dataset.mobileAction)));
 document.querySelectorAll('[data-summary-view]').forEach(button=>button.addEventListener('click',()=>document.querySelector(`.nav-item[data-view="${button.dataset.summaryView}"],.nav-subitem[data-view="${button.dataset.summaryView}"]`)?.click()));
