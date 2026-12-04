@@ -118,3 +118,13 @@ test('C9-08: la baja permanente muestra el folio sin su identificador técnico',
   assert.match(html,/COT-261202-0001/);assert.match(html,/QA C9 prueba de baja/);assert.doesNotMatch(html,/QUOTATION:3e255608/);
   assert.match(fields.get('#auditPermanentStatus').textContent,/Pruebas · 1 baja verificada en el servidor\./);
 });
+
+test('C9-08: los detalles históricos de conciliación muestran recepciones con número correcto',()=>{
+  const audit=loadAudit({'nexo-order-operations-v1':{auditLog:[
+    {id:'AUD-ZERO',action:'historical_purchase_receipt_reconciled',detail:'0 partidas conciliadas y 0 recepción(es) duplicadas excluidas del avance sin eliminar su evidencia.'},
+    {id:'AUD-ONE',action:'historical_purchase_receipt_reconciled',detail:'1 partida conciliada y 1 recepción(es) duplicadas excluidas del avance sin eliminar su evidencia.'}
+  ]}});
+  const rows=audit.collect();
+  assert.match(rows.find(row=>row.id==='AUD-ZERO').detail,/0 recepciones duplicadas/);
+  assert.match(rows.find(row=>row.id==='AUD-ONE').detail,/1 recepción duplicada/);
+});

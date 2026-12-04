@@ -17,6 +17,7 @@
   const accessTitles={session_user_changed:'Cambio de usuario de sesión',workspace_mode_changed:'Cambio de espacio de trabajo',workspace_training_changed:'Cambio de configuración de Pruebas',user_updated:'Usuario actualizado',user_created:'Usuario creado',user_deleted:'Usuario eliminado',role_permissions_updated:'Permisos del perfil actualizados'};
   const technicalId=value=>/^(?:RECEIPT|DELIVERY|ACL)-?\d+$|^quotation-cancelled:|^QUOTATION:[0-9a-f-]+$/i.test(text(value));
   const deliveryStateLabel=value=>({partial:'Entrega parcial',complete:'Entrega completa',delivered:'Entregada',pending:'Pendiente de entrega',cancelled:'Entrega cancelada'})[text(value).toLowerCase()]||text(value);
+  const historicalDetail=value=>text(value).replace(/(\d+) recepción\(es\) duplicadas/g,(_,count)=>`${count} ${Number(count)===1?'recepción duplicada':'recepciones duplicadas'}`);
   function displayReference(item,operations){
     const resolve=value=>{const raw=text(value);if(!raw)return '';if(raw.startsWith('quotation-cancelled:'))return raw.split(':')[1]||'';const receipt=(operations.receipts||[]).find(entry=>text(entry.id)===raw);if(receipt)return root.BioReceiptPresentation?.folioLabel?.(receipt)||text(receipt.reference)||'Recepción sin folio comercial';const shipment=(operations.shipments||[]).find(entry=>text(entry.id)===raw);if(shipment)return root.BioDeliveryPresentation?.folioLabel?.(shipment)||'Remisión sin folio comercial';return technicalId(raw)?'':raw;};
     return [...new Set([resolve(item.reference),resolve(item.id)].filter(value=>value&&value!=='Sin referencia'))].join(' · ')||'Sin referencia comercial';
@@ -54,7 +55,7 @@
 
   function collect() {
     const operational = read('nexo-order-operations-v1', {}), rows = [];
-    (operational.auditLog || []).forEach(item => rows.push(record('operation', 'Flujo operativo', item, { title: root.BioOrderLabels?.auditActionLabel(item.action) || item.action, reference: item.reference || item.entityId })));
+    (operational.auditLog || []).forEach(item => rows.push(record('operation', 'Flujo operativo', item, { title: root.BioOrderLabels?.auditActionLabel(item.action) || item.action, reference: item.reference || item.entityId, detail: historicalDetail(item.detail) })));
     const manual=read('nexo-movements',[])||[],manualIds=new Set(manual.map(item=>String(item.id)));
     (operational.inventoryMovements || []).filter(item=>!manualIds.has(String(item.id))&&!manualIds.has(String(item.folio))).forEach(item => rows.push(record('movement', 'Inventario operativo', item, { title: `${item.type === 'entry' ? 'Entrada' : 'Salida'} de almacén`, reference: item.sourceDocumentId || item.requisitionId, detail: `${item.catalog || 'Producto'} · ${item.quantity || 0} ${Number(item.quantity)===1?'ud.':'uds.'} · ${item.reason || ''}`, downloadKind: 'inventory', downloadId: item.id })));
     manual.forEach(item => rows.push(record(['entrada','salida','traspaso','merma'].includes(String(item.type).toLowerCase())?'movement':'operation', 'Movimientos', item, { reference: item.detail, detail: `${item.title || item.type || 'Movimiento'}${item.evidence?.length ? ` · ${item.evidence.length} evidencia${item.evidence.length === 1 ? '' : 's'} con huella SHA-256` : ''}` })));
