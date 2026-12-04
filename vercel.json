@@ -17,6 +17,8 @@
     { "source": "/api/auth/passkey/register/options", "destination": "/api/auth/login?__passkey=register-options" },
     { "source": "/api/auth/passkey/register/verify", "destination": "/api/auth/login?__passkey=register-verify" },
     { "source": "/api/dashboard/executive", "destination": "/api/internal-orders-handler?__forward_path=dashboard/executive" },
+    { "source": "/api/evidence", "destination": "/api/internal-orders-handler?__forward_path=evidence" },
+    { "source": "/api/evidence/(.*)", "destination": "/api/internal-orders-handler?__forward_path=evidence/$1" },
     { "source": "/api/internal-orders", "destination": "/api/internal-orders-handler" },
     { "source": "/api/internal-orders/(.*)", "destination": "/api/internal-orders-handler?__internal_path=$1" }
   ],
@@ -79,7 +81,7 @@
     {
       "source": "/(.*)",
       "headers": [
-        { "key": "Content-Security-Policy", "value": "default-src 'self'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'; frame-src 'self' blob:; object-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self' https://www.banxico.org.mx https://data-api.ecb.europa.eu https://api.frankfurter.dev; font-src 'self' data:; worker-src 'self' blob:" },
+        { "key": "Content-Security-Policy", "value": "default-src 'self'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'; frame-src 'self' blob:; object-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self' https://yhxhmllcvbticizgplji.supabase.co https://www.banxico.org.mx https://data-api.ecb.europa.eu https://api.frankfurter.dev; font-src 'self' data:; worker-src 'self' blob:" },
         { "key": "X-Content-Type-Options", "value": "nosniff" },
         { "key": "X-Frame-Options", "value": "DENY" },
         { "key": "Referrer-Policy", "value": "no-referrer" },

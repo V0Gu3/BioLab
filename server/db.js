@@ -162,6 +162,12 @@ async function openDatabase(options = {}) {
       await productIdentities.initialize(migrationDb);
       await migrationDb.query('INSERT INTO schema_migrations(version) VALUES (7) ON CONFLICT (version) DO NOTHING');
     }
+    const evidenceMigration=await migrationDb.query('SELECT 1 FROM schema_migrations WHERE version=8');
+    if(!evidenceMigration.rows.length){
+      await migrationDb.query("CREATE TABLE IF NOT EXISTS evidence_objects (id TEXT PRIMARY KEY, workspace TEXT NOT NULL, owner_id TEXT NOT NULL, storage_path TEXT NOT NULL UNIQUE, name TEXT NOT NULL, mime_type TEXT NOT NULL, byte_size INTEGER NOT NULL, sha256 TEXT NOT NULL, created_by TEXT NOT NULL, created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP, ready BOOLEAN NOT NULL DEFAULT FALSE)");
+      await migrationDb.query('CREATE INDEX IF NOT EXISTS idx_evidence_objects_owner ON evidence_objects(workspace, owner_id) WHERE ready = TRUE');
+      await migrationDb.query('INSERT INTO schema_migrations(version) VALUES (8) ON CONFLICT (version) DO NOTHING');
+    }
   } finally {
     if (migrationLock) await migrationDb.query('SELECT pg_advisory_unlock($1)', [90226001]);
     migrationDb.release?.();

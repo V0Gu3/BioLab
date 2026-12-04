@@ -1847,9 +1847,10 @@
     try{
       let record=await window.BioMediaStore?.getById?.('movementEvidence',evidenceId);
       if(!record&&ownerId){const records=await window.BioMediaStore?.get?.('movementEvidence','movementId',ownerId);record=(records||[]).find(item=>String(item.id)===String(evidenceId));}
-      if(!record?.blob)return notify('La evidencia está registrada, pero el archivo no está disponible en este equipo. Consúltalo en el equipo donde se adjuntó.');
+      if(!record)return notify('La evidencia está registrada, pero el archivo original no está disponible.');
       if(expectedHash&&record.hash!==expectedHash)return notify('La huella del archivo no coincide con la evidencia registrada.');
-      window.BioFlowDocs?.previewBlob(record.blob,{title,folio:record.name,filename:record.name});
+      const blob=await window.BioMediaStore.load(record);
+      window.BioFlowDocs?.previewBlob(blob,{title,folio:record.name,filename:record.name});
     }catch{return notify('No fue posible abrir la evidencia registrada.');}
   }
   qa('[data-close-order-dialog]').forEach(button => button.addEventListener('click', () => {

@@ -11,6 +11,21 @@ CREATE TABLE IF NOT EXISTS app_state (
   updated_by TEXT NOT NULL DEFAULT 'Sistema'
 );
 
+CREATE TABLE IF NOT EXISTS evidence_objects (
+  id TEXT PRIMARY KEY,
+  workspace TEXT NOT NULL,
+  owner_id TEXT NOT NULL,
+  storage_path TEXT NOT NULL UNIQUE,
+  name TEXT NOT NULL,
+  mime_type TEXT NOT NULL,
+  byte_size INTEGER NOT NULL,
+  sha256 TEXT NOT NULL,
+  created_by TEXT NOT NULL,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  ready BOOLEAN NOT NULL DEFAULT FALSE
+);
+CREATE INDEX IF NOT EXISTS idx_evidence_objects_owner ON evidence_objects(workspace, owner_id) WHERE ready = TRUE;
+
 CREATE TABLE IF NOT EXISTS users (
   id TEXT PRIMARY KEY,
   name TEXT NOT NULL,
@@ -303,3 +318,4 @@ CREATE INDEX IF NOT EXISTS idx_approvals_status_requested ON approval_requests(s
 INSERT INTO schema_migrations(version) VALUES (1) ON CONFLICT (version) DO NOTHING;
 INSERT INTO schema_migrations(version) VALUES (2) ON CONFLICT (version) DO NOTHING;
 INSERT INTO schema_migrations(version) VALUES (5) ON CONFLICT (version) DO NOTHING;
+INSERT INTO schema_migrations(version) VALUES (8) ON CONFLICT (version) DO NOTHING;

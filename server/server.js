@@ -14,6 +14,7 @@ const { currentUser, login, createSessionForUser, setupReady, setupAdministrator
 const { registrationOptions, verifyRegistration, authenticationOptions, verifyAuthentication, hasPasskey } = require('./passkeys');
 const { buildInternalOrdersReport, paginateReport } = require('./internal-orders-report');
 const { searchInternalOrderTargets } = require('./internal-orders-search');
+const evidenceStorage = require('./evidence-storage');
 
 const ROOT = path.resolve(__dirname, '..');
 const PORT = Number(process.env.BIO_PORT || 8787);
@@ -28,7 +29,7 @@ const SECURITY_HEADERS = Object.freeze({
   'Referrer-Policy': 'no-referrer',
   'Permissions-Policy': 'camera=(), microphone=(), geolocation=(), payment=(), usb=(), publickey-credentials-create=(self), publickey-credentials-get=(self)',
   'Cross-Origin-Resource-Policy': 'same-origin',
-  'Content-Security-Policy': "default-src 'self'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'; frame-src 'self' blob:; object-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self' https://www.banxico.org.mx https://data-api.ecb.europa.eu https://api.frankfurter.dev; font-src 'self' data:; worker-src 'self' blob:"
+  'Content-Security-Policy': "default-src 'self'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'; frame-src 'self' blob:; object-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self' https://yhxhmllcvbticizgplji.supabase.co https://www.banxico.org.mx https://data-api.ecb.europa.eu https://api.frankfurter.dev; font-src 'self' data:; worker-src 'self' blob:"
 });
 
 function sendJson(response, status, payload) {
@@ -462,6 +463,19 @@ async function createApp(options = {}) {
       if (request.method === 'POST' && passkeyRoute==='register-verify') { if(!authenticated) return sendJson(response,401,{ok:false,error:'Inicia sesión para registrar tu biometría.'}); const body=await readJson(request); await verifyRegistration(db,authenticated,request,body.response); return sendJson(response,201,{ok:true}); }
       if (!authenticated && pathname.startsWith('/api/') && !bootstrapAuthorized) return sendJson(response, 401, { ok: false, error: 'Inicia sesión para usar la API.' });
       if (!authenticated && bootstrapAuthorized && !['/api/bootstrap', '/api/import-local'].includes(pathname)) return sendJson(response, 401, { ok: false, error: 'La credencial de despliegue solo permite inicializar el sistema.' });
+      if (authenticated && pathname.startsWith('/api/evidence')) {
+        const workspace = requestedWorkspace(request), permissions = await readPermissionState(db);
+        const mayRead = ['inventory_manage','supplier_order_view','receive','deliver','audit'].some(permission => can(authenticated, permissions, permission));
+        const mayWrite = ['inventory_manage','supplier_order_manage','receive','deliver'].some(permission => can(authenticated, permissions, permission));
+        if (!mayRead || (request.method === 'POST' && !mayWrite)) return sendJson(response, 403, { ok: false, error: 'Tu perfil no tiene permiso para consultar o adjuntar evidencias.' });
+        if (request.method === 'POST' && pathname === '/api/evidence/prepare') return sendJson(response, 200, { ok: true, ...(await evidenceStorage.prepare(db,workspace,authenticated,await readJson(request))) });
+        const finishMatch = pathname.match(/^\/api\/evidence\/([^/]+)\/finish$/);
+        if (request.method === 'POST' && finishMatch) return sendJson(response, 200, { ok: true, record: await evidenceStorage.finish(db,workspace,finishMatch[1],authenticated) });
+        if (request.method === 'GET' && pathname === '/api/evidence') return sendJson(response, 200, { ok: true, records: await evidenceStorage.list(db,workspace,url.searchParams.get('ownerId')) });
+        const itemMatch = pathname.match(/^\/api\/evidence\/([^/]+)$/);
+        if (request.method === 'GET' && itemMatch) return sendJson(response, 200, { ok: true, ...(url.searchParams.get('download') === '1' ? await evidenceStorage.signedDownload(db,workspace,itemMatch[1]) : { record: evidenceStorage.publicRecord(await evidenceStorage.find(db,workspace,itemMatch[1])) }) });
+        return sendJson(response, 404, { ok: false, error: 'Ruta de evidencia no encontrada.' });
+      }
       // Estas rutas consultan o actualizan tablas materializadas de la operación.
       // En capacitación sólo se permite el estado particionado; bloquearlas aquí
       // evita una fuga incluso si se agrega una pantalla que las invoque.

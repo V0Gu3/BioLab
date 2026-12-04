@@ -30,14 +30,14 @@ test('C8-05: el expediente encuentra incidencias por referencia aunque cambie el
 });
 
 test('C8-05: la evidencia histórica se abre por ID sin depender del identificador del evento',async()=>{
-  const calls=[],messages=[],blob=new Blob(['imagen QA'],{type:'image/png'}),context=vm.createContext({window:{BioMediaStore:{getById:async(store,id)=>{calls.push({store,id});return {blob,name:'QA-C8-evidencia-incidencia.png',hash:'hash-1'};}},BioFlowDocs:{previewBlob:(data,options)=>calls.push({data,options})}},notify:text=>messages.push(text)});
+  const calls=[],messages=[],blob=new Blob(['imagen QA'],{type:'image/png'}),context=vm.createContext({window:{BioMediaStore:{getById:async(store,id)=>{calls.push({store,id});return {blob,name:'QA-C8-evidencia-incidencia.png',hash:'hash-1'};},load:async record=>record.blob},BioFlowDocs:{previewBlob:(data,options)=>calls.push({data,options})}},notify:text=>messages.push(text)});
   const start=source.indexOf('  async function previewDossierEvidence('),end=source.indexOf("  qa('[data-close-order-dialog]'",start);
   vm.runInContext(source.slice(start,end),context);
   await context.previewDossierEvidence('',incidents[1].evidence[0].id,'EVIDENCIA DE INCIDENCIA','hash-1');
   assert.equal(calls[0].id,incidents[1].evidence[0].id);assert.equal(calls[1].data,blob);assert.equal(calls[1].options.title,'EVIDENCIA DE INCIDENCIA');assert.equal(messages.length,0);
   await context.previewDossierEvidence('',incidents[1].evidence[0].id,'EVIDENCIA DE INCIDENCIA','otra-huella');assert.match(messages[0],/huella.*no coincide/);
   context.window.BioMediaStore.getById=async()=>null;
-  await context.previewDossierEvidence('',incidents[1].evidence[0].id);assert.match(messages[1],/archivo no está disponible en este equipo/);
+  await context.previewDossierEvidence('',incidents[1].evidence[0].id);assert.match(messages[1],/archivo original no está disponible/);
 });
 
 test('C8-05: los avances nuevos conservan un vínculo estable y no se guardan si falla el archivo obligatorio',async()=>{
