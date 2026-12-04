@@ -10,6 +10,12 @@ Este expediente documenta las correcciones implementadas, las pruebas ejecutadas
 
 Las secciones de cortes anteriores que siguen abajo conservan lo observado en esas fechas; este acuerdo es el estado vigente de C9-04.
 
+## Cierre de C9-05 · 4 de diciembre de 2026
+
+**C9-05 queda comprobado en los archivos PDF descargados del espacio Pruebas.** `OCP-261202-0001.pdf` contiene `COT-261202-0003` y `COT-261202-0002` tanto en la relación de cotizaciones de origen como en las partidas correspondientes. La OC también incluye `COT-261202-0004` porque agrupa otro pedido; esto no sustituye ni oculta las dos referencias del pedido `PI-261202-0002`. `REM-261202-0002` cita `COT-261202-0003` y `REM-261202-0003` cita `COT-261202-0002`. Se conservaron copias locales identificadas de los tres PDF en `output/pdf/ciclo9/evidencias/` y sus SHA-256 en el manifiesto. No se detectó otra corrección funcional pendiente en C9-05.
+
+**Estado vigente del ciclo:** no quedan correcciones funcionales pendientes entre C9-01 y C9-08. La aceptación formal del ciclo por el equipo de QA no consta en este expediente y corresponde a ese equipo.
+
 ## Comprobaciones complementarias · 4 de diciembre de 2026
 
 Esta sección actualiza los resultados posteriores al corte inicial. La cotización y el anticipo de prueba se registraron **solo en el espacio Pruebas**, con datos aislados de la operación.
@@ -19,7 +25,7 @@ Esta sección actualiza los resultados posteriores al corte inicial. La cotizaci
 | C9-02 | Se publicó la corrección de estilos (`fea3f40`). Tras recargar la versión publicada, el perfil Desarrollo con permiso vio el enlace Auditoría y pudo abrir la bitácora. La cancelación `COT-261204-0001` mostró folio, motivo, responsable y fecha. | Función y acceso visibles comprobados en Pruebas. Las tres cotizaciones eliminadas del Ciclo 8 no se reconstruyen, conforme a la decisión de cierre de C8-04. |
 | C9-03 | Se registró un anticipo ficticio de **MXN 1.00** para `PI-261123-0001`. El sistema confirmó pendiente **MXN 3,680.75** y, al reabrir el selector, mostró ese mismo importe; el otro pedido conservó **MXN 1,548.55**. | Actualización posterior al registro comprobada de extremo a extremo en Pruebas. |
 | C9-04 | La vista previa de una evidencia nueva respaldada por Supabase abrió en Pruebas. Se detectaron **16 referencias históricas sin archivo** y el usuario confirmó que no dispone de los originales. | **Cerrado con excepción histórica aceptada por el usuario.** La función nueva está comprobada; los archivos ausentes no se recuperan. |
-| C9-05 | La vista previa de `OCP-261202-0001` cita `COT-261202-0003` y `COT-261202-0002`; las remisiones `REM-261202-0002` y `REM-261202-0003` muestran sus cotizaciones respectivas. | Referencias comprobadas en los documentos previsualizados. No se cotejaron las descargas de OC y remisión en esta revisión. |
+| C9-05 | La vista previa y el PDF descargado de `OCP-261202-0001` citan `COT-261202-0003` y `COT-261202-0002`; los PDF descargados de `REM-261202-0002` y `REM-261202-0003` citan respectivamente esas cotizaciones. | **Comprobado y cerrado funcionalmente** en los tres PDF descargados de Pruebas. |
 | C9-06 | En la cotización ficticia `COT-261204-0001`, el botón de cancelar abrió el formulario propio. Enviarlo sin motivo mostró el error en el formulario y no canceló. Tras escribir el motivo, la cotización quedó Cancelada y auditada. | Flujo visual completo comprobado en Pruebas. |
 | C9-07 | La vista previa PDF de `COT-261204-0001` mostró “COTIZACIÓN CANCELADA” y “CANCELADA · SIN VALIDEZ COMERCIAL”. Se descargó y leyó el archivo Excel de esa cotización; contiene el folio y la misma marca. | PDF y Excel cotejados. |
 | C9-08 | Se observaron en Pruebas formas como “1 disponible”, “1 ud.”, “1 unidad autorizada” y “1 unidad reservada”, además de folios de remisión y recepción en Movimientos. Se corrigió una frase defectuosa en condiciones de pago y se comprobó la plantilla nueva en una cotización sin emitir. Auditoría muestra el folio comercial de la baja. Tras publicar `8edae52`, la interfaz mostró “Consulta de fuentes cambiarias” en lugar del identificador interno y “Perfiles con permiso de Auditoría” en la leyenda. | Textos y referencias corregidos y cotejados en la versión publicada. |
