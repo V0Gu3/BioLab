@@ -15,7 +15,7 @@
   const labels = { document: 'Documento', movement: 'Movimiento', operation: 'Operación', currency: 'Divisas', access: 'Acceso' };
   const icons = { document: 'file-check-2', movement: 'arrow-right-left', operation: 'workflow', currency: 'landmark', access: 'key-round' };
   const accessTitles={session_user_changed:'Cambio de usuario de sesión',workspace_mode_changed:'Cambio de espacio de trabajo',workspace_training_changed:'Cambio de configuración de Pruebas',user_updated:'Usuario actualizado',user_created:'Usuario creado',user_deleted:'Usuario eliminado',role_permissions_updated:'Permisos del perfil actualizados'};
-  const technicalId=value=>/^(?:RECEIPT|DELIVERY|ACL)-?\d+$|^quotation-cancelled:|^QUOTATION:[0-9a-f-]+$/i.test(text(value));
+  const technicalId=value=>/^(?:RECEIPT|DELIVERY|ACL)-?\d+$|^FXA-[a-z0-9-]+$|^quotation-cancelled:|^QUOTATION:[0-9a-f-]+$/i.test(text(value));
   const deliveryStateLabel=value=>({partial:'Entrega parcial',complete:'Entrega completa',delivered:'Entregada',pending:'Pendiente de entrega',cancelled:'Entrega cancelada'})[text(value).toLowerCase()]||text(value);
   const historicalDetail=value=>text(value).replace(/(\d+) recepción\(es\) duplicadas/g,(_,count)=>`${count} ${Number(count)===1?'recepción duplicada':'recepciones duplicadas'}`);
   function displayReference(item,operations){
@@ -79,7 +79,7 @@
       ['shipments', 'Remisiones', 'Remisión de entrega', 'remision']
     ];
     operationalDocuments.forEach(([key, origin, title, kind]) => (operational[key] || []).forEach(item => rows.push(record('document', origin, item, { title, reference: item.supplierOrderId || item.requisitionId || (item.supplierOrderIds || []).join(', '), detail: item.supplierName || item.observations || (key==='shipments'?deliveryStateLabel(item.type||item.status):item.type||item.status), downloadKind: kind }))));
-    (read('nexo-fx-v1', {}).audit || []).forEach(item => rows.push(record('currency', 'Divisas', item, { title: root.BioFX?.auditPresentation?.(item)?.title || ({daily_rates_confirmed:'Actualización diaria confirmada',daily_sources_consulted:'Fuentes diarias consultadas'})[item.event] || 'Evento de divisas', reference: item.source || item.reason, user: item.userName })));
+    (read('nexo-fx-v1', {}).audit || []).forEach(item => rows.push(record('currency', 'Divisas', item, { title: root.BioFX?.auditPresentation?.(item)?.title || ({daily_rates_confirmed:'Actualización diaria confirmada',daily_sources_consulted:'Fuentes diarias consultadas'})[item.event] || 'Evento de divisas', reference: item.source || item.reason || (item.event==='daily_sources_consulted'?'Consulta de fuentes cambiarias':item.event==='daily_rates_confirmed'?'Tipos de cambio confirmados':'Registro de divisas'), user: item.userName })));
     (read('nexo-access-v1', {}).audit || []).forEach(item => rows.push(record('access', 'Seguridad', item, { title: accessTitles[item.type]||'Evento de acceso', reference: item.type==='session_user_changed'?'Cambio de sesión':item.entityId || `${item.before || ''} → ${item.after || ''}` })));
     const seen = new Set();
     return rows.filter(item => { const key = `${item.category}|${item.id}`; if (seen.has(key)) return false; seen.add(key); return true; }).sort((a, b) => new Date(b.at) - new Date(a.at));

@@ -42,6 +42,7 @@ test('el selector mantiene el control de habilitación únicamente para el admin
   assert.doesNotMatch(workspace, /link\.hidden = state\.mode === 'training' \|\| !access\.can\('audit', user\)/);
   const theme = fs.readFileSync(require.resolve('../theme.css'), 'utf8');
   assert.doesNotMatch(theme, /html\[data-workspace="training"\]\s+\[data-(?:view="auditView"|access="audit")\]/);
+  assert.match(html, /Perfiles con permiso de Auditoría/);
 });
 
 test('el pedido interno de pruebas selecciona cotizaciones de capacitación sin consultar operación', () => {

@@ -104,11 +104,11 @@ test('la paginación limita a 25 registros y ajusta páginas fuera de rango', ()
 
 test('C9-08: Auditoría muestra referencias comerciales y traduce el cambio de sesión',()=>{
   const fields=new Map(),document={querySelector(selector){if(!fields.has(selector))fields.set(selector,{value:'',textContent:'',innerHTML:'',hidden:false,addEventListener(){},closest(){return null}});return fields.get(selector)},querySelectorAll(){return[]}};
-  const audit=loadAudit({'nexo-order-operations-v1':{receipts:[{id:'RECEIPT-1796251431178',reference:'FACT-QA-08'}],shipments:[{id:'DELIVERY-1796163953032',folio:'REM-QA-08',type:'partial'}]},'nexo-sales-quotations':[{id:'COT-QA-08',statusHistory:[{status:'cancelled',at:'2026-12-02T12:00:00Z',by:'QA',reason:'Prueba'}]}],'nexo-access-v1':{audit:[{id:'ACL-1796358429595',type:'session_user_changed',at:'2026-12-02T13:00:00Z'}]}},true,{document,BioReceiptPresentation:require('../receipt-presentation'),BioDeliveryPresentation:require('../delivery-presentation'),lucide:{createIcons(){}}});
+  const audit=loadAudit({'nexo-order-operations-v1':{receipts:[{id:'RECEIPT-1796251431178',reference:'FACT-QA-08'}],shipments:[{id:'DELIVERY-1796163953032',folio:'REM-QA-08',type:'partial'}]},'nexo-sales-quotations':[{id:'COT-QA-08',statusHistory:[{status:'cancelled',at:'2026-12-02T12:00:00Z',by:'QA',reason:'Prueba'}]}],'nexo-fx-v1':{audit:[{id:'FXA-1796388094832-ik8k',event:'daily_sources_consulted',at:'2026-12-02T11:00:00Z'}]},'nexo-access-v1':{audit:[{id:'ACL-1796358429595',type:'session_user_changed',at:'2026-12-02T13:00:00Z'}]}},true,{document,BioReceiptPresentation:require('../receipt-presentation'),BioDeliveryPresentation:require('../delivery-presentation'),lucide:{createIcons(){}}});
   audit.render();const html=fields.get('#auditList').innerHTML;
   assert.match(html,/Cambio de usuario de sesión/);assert.match(html,/COT-QA-08/);
-  assert.match(html,/FACT-QA-08/);assert.match(html,/REM-QA-08/);assert.match(html,/Entrega parcial/);
-  assert.doesNotMatch(html.replace(/<[^>]*>/g,''),/quotation-cancelled:|RECEIPT-1796251431178|DELIVERY-1796163953032|ACL-1796358429595|session_user_changed|Remisión de entrega partial/);
+  assert.match(html,/FACT-QA-08/);assert.match(html,/REM-QA-08/);assert.match(html,/Entrega parcial/);assert.match(html,/Consulta de fuentes cambiarias/);
+  assert.doesNotMatch(html.replace(/<[^>]*>/g,''),/quotation-cancelled:|RECEIPT-1796251431178|DELIVERY-1796163953032|ACL-1796358429595|FXA-1796388094832-ik8k|session_user_changed|Remisión de entrega partial/);
 });
 
 test('C9-08: la baja permanente muestra el folio sin su identificador técnico',async()=>{
