@@ -55,7 +55,7 @@
 
   function collect() {
     const operational = read('nexo-order-operations-v1', {}), rows = [];
-    (operational.auditLog || []).forEach(item => rows.push(record('operation', 'Flujo operativo', item, { title: root.BioOrderLabels?.auditActionLabel(item.action) || item.action, reference: item.reference || item.entityId, detail: historicalDetail(item.detail) })));
+    (operational.auditLog || []).forEach(item => rows.push(record('operation', 'Flujo operativo', item, { title: root.BioOrderLabels?.auditActionLabel(item.action) || item.action, reference: item.reference || item.entityId, detail: historicalDetail(item.detail || item.notes || item.observations || item.reason || item.source) })));
     const manual=read('nexo-movements',[])||[],manualIds=new Set(manual.map(item=>String(item.id)));
     (operational.inventoryMovements || []).filter(item=>!manualIds.has(String(item.id))&&!manualIds.has(String(item.folio))).forEach(item => rows.push(record('movement', 'Inventario operativo', item, { title: `${item.type === 'entry' ? 'Entrada' : 'Salida'} de almacén`, reference: item.sourceDocumentId || item.requisitionId, detail: `${item.catalog || 'Producto'} · ${item.quantity || 0} ${Number(item.quantity)===1?'ud.':'uds.'} · ${item.reason || ''}`, downloadKind: 'inventory', downloadId: item.id })));
     manual.forEach(item => rows.push(record(['entrada','salida','traspaso','merma'].includes(String(item.type).toLowerCase())?'movement':'operation', 'Movimientos', item, { reference: item.detail, detail: `${item.title || item.type || 'Movimiento'}${item.evidence?.length ? ` · ${item.evidence.length} evidencia${item.evidence.length === 1 ? '' : 's'} con huella SHA-256` : ''}` })));
