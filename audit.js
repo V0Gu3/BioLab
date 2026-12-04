@@ -35,7 +35,7 @@
       if(!Array.isArray(body?.records))throw Error('El servicio de bajas permanentes devolvió una respuesta inválida.');
       if(request!==historySequence||workspace()!==space)return;
       permanentHistory=body.records||[];
-      historyStatus(`${space==='training'?'Pruebas':'Operativo'} · ${body.truncated?'Últimas 200 bajas; usa el folio o las fechas para consultar registros anteriores.':`${permanentHistory.length} bajas verificadas en el servidor.`} Horario de Ciudad de México.`);
+      historyStatus(`${space==='training'?'Pruebas':'Operativo'} · ${body.truncated?'Últimas 200 bajas; usa el folio o las fechas para consultar registros anteriores.':`${permanentHistory.length} ${permanentHistory.length===1?'baja verificada':'bajas verificadas'} en el servidor.`} Horario de Ciudad de México.`);
       render();
     }catch(error){if(request===historySequence){permanentHistory=[];historyStatus(`No fue posible verificar la auditoría permanente: ${error.message}`);render();}}
   }

@@ -116,4 +116,5 @@ test('C9-08: la baja permanente muestra el folio sin su identificador técnico',
   const audit=loadAudit({},true,{document,location:{hash:'#auditoria'},fetch:async()=>({ok:true,json:async()=>({records:[{id:'QUOTATION:3e255608-f8f2-4444-afbd-4c1432221fc5',quotationId:'COT-261202-0001',eventType:'quotation_cancelled',actorName:'Administrador PROBIOLAB',occurredAt:'2026-12-02T16:39:46Z',reason:'QA C9 prueba de baja',workspace:'training'}]})}),__BIO_TRAINING__:true,lucide:{createIcons(){}}});
   await audit.refreshQuotationHistory();const html=fields.get('#auditList').innerHTML.replace(/<[^>]*>/g,'');
   assert.match(html,/COT-261202-0001/);assert.match(html,/QA C9 prueba de baja/);assert.doesNotMatch(html,/QUOTATION:3e255608/);
+  assert.match(fields.get('#auditPermanentStatus').textContent,/Pruebas · 1 baja verificada en el servidor\./);
 });
