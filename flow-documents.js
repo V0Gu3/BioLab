@@ -156,7 +156,8 @@
       const supplier = item.supplier || item.originSupplier || data.supplier || data.originSupplier;
       const unitCost = item.unitCost ?? item.purchaseCost ?? item.cost;
       const itemCurrency = currencyCode(item.currency || item.sourceCurrency || (data.currency === 'MULTI' ? null : data.currency));
-      const provenance = [supplier ? `Proveedor de origen: ${supplier}` : '', !isClientFacing && unitCost != null ? `Costo unitario: ${moneyWithCode(unitCost, item.costCurrency || itemCurrency)}` : ''].filter(Boolean).join(' · ');
+       const quotationIds = [...new Set((item.quotationIds || [item.quotationId]).filter(Boolean).map(String))];
+       const provenance = [quotationIds.length ? `Cotización origen: ${quotationIds.join(', ')}` : '', supplier ? `Proveedor de origen: ${supplier}` : '', !isClientFacing && unitCost != null ? `Costo unitario: ${moneyWithCode(unitCost, item.costCurrency || itemCurrency)}` : ''].filter(Boolean).join(' · ');
       const description = clean(`${item.catalog || 'S/C'} - ${item.description || 'Sin descripcion'}`), lines = doc.splitTextToSize(description, 104), provenanceLines = provenance ? doc.splitTextToSize(clean(provenance), 104) : [], rowHeight = Math.max(kind === 'audit' ? 13 : 15, lines.length * 4 + provenanceLines.length * 3.3 + (kind === 'audit' ? 6 : 8));
       ensure(rowHeight + 3); if (y === 43) tableHeader();
       if (index % 2 === 0) { doc.setFillColor(249, 250, 252); doc.rect(16, y - 5, 178, rowHeight, 'F'); }
@@ -215,10 +216,17 @@
     const objectUrl = URL.createObjectURL(blob), canvasArea = root.document.createElement('div');
     canvasArea.id = 'documentPreviewPages'; canvasArea.className = 'document-preview-pages'; canvasArea.innerHTML = '<span class="document-preview-loading">Preparando vista previa…</span>'; frame.hidden = true; frame.before(canvasArea);
     dialog.dataset.objectUrl = objectUrl; title.textContent = options.title || `DOCUMENTO ${BRAND.name}`; folio.textContent = clean(options.folio || 'Vista previa'); downloadButton.onclick = () => { const link = root.document.createElement('a'); link.href = objectUrl; link.download = options.filename || `documento-${BRAND.name.toLowerCase()}.pdf`; link.click(); };
-    if (blob.type === 'application/pdf' && root.pdfjsLib) {
+    if (blob.type.startsWith('image/')) {
+      const image = root.document.createElement('img');
+      image.alt = options.folio ? `Vista previa de ${options.folio}` : 'Vista previa de la evidencia';
+      image.src = objectUrl;
+      image.onerror = () => { canvasArea.innerHTML = '<span class="document-preview-loading">No fue posible mostrar la imagen. Puedes descargar el archivo original.</span>'; };
+      canvasArea.replaceChildren(image);
+    } else if (blob.type === 'application/pdf' && root.pdfjsLib) {
       root.pdfjsLib.GlobalWorkerOptions.workerSrc = 'assets/vendor/pdfjs-6.3.289.worker.min.mjs';
       blob.arrayBuffer().then(data => root.pdfjsLib.getDocument({ data }).promise).then(async pdf => { canvasArea.innerHTML = ''; for (let pageNumber = 1; pageNumber <= pdf.numPages; pageNumber += 1) { const page = await pdf.getPage(pageNumber), viewport = page.getViewport({ scale: 1.45 }), canvas = root.document.createElement('canvas'), context = canvas.getContext('2d'); canvas.width = viewport.width; canvas.height = viewport.height; canvas.setAttribute('aria-label', `Página ${pageNumber} de ${pdf.numPages}`); canvasArea.appendChild(canvas); await page.render({ canvasContext: context, viewport }).promise; } }).catch(() => { canvasArea.remove(); frame.hidden = false; frame.src = objectUrl; });
     } else { canvasArea.remove(); frame.hidden = false; frame.src = objectUrl; }
+    downloadButton.lastChild.textContent = blob.type === 'application/pdf' ? ' Descargar PDF' : ' Descargar archivo';
     dialog.showModal(); root.lucide?.createIcons();
     return blob;
   }

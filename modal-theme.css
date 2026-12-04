@@ -1,4 +1,10 @@
 /* Componente compartido: réplica del modal de Movimientos para todas las operaciones. */
+#quotationCancelDialog .modal-body{display:grid;gap:18px}
+#quotationCancelDialog textarea{box-sizing:border-box;width:100%;min-height:104px;resize:vertical;border:1px solid var(--bio-border,#dce3dc);border-radius:9px;padding:12px;background:var(--bio-surface-raised,#fff);color:var(--bio-text,#1f2c23);font:600 12px Manrope,sans-serif}
+#quotationCancelDialog textarea:focus{outline:2px solid var(--bio-primary,#2f87a8);outline-offset:2px}
+#quotationCancelDialog textarea[aria-invalid="true"]{border-color:#ae2335;outline-color:#ae2335}
+#quotationCancelDialog .quotation-cancel-error{display:block;margin-top:6px;color:#ae2335;font:700 11px Manrope,sans-serif}
+#quotationCancelDialog .quotation-cancel-error[hidden]{display:none}
 #movementDialog,
 #newProductDialog,
 #actionConfirmDialog,

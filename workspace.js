@@ -16,7 +16,7 @@
     q('#workspaceSandboxEnabled').checked = state.sandboxEnabled;
     q('#workspaceAdminToggle').hidden = !isAdmin;
     q('[data-workspace-guide]').hidden = !canTrain;
-    document.querySelectorAll('[data-view="auditView"], [data-access="audit"]').forEach(link => { link.hidden = state.mode === 'training' || !access.can('audit', user); });
+    document.querySelectorAll('[data-view="auditView"], [data-access="audit"]').forEach(link => { link.hidden = !access.can('audit', user); });
     const canManageInventory = access.can('inventory_manage', user), canManageCatalog = access.can('catalog_manage', user), canSeeSuppliers = access.can('supplier_view', user), canSeeSupplierOrders = access.can('supplier_order_view', user), canReceive = access.can('receive', user), canDeliver = access.can('deliver', user), canInvoice = access.can('invoice', user), canCancel = access.can('cancel', user), canManageSupplierOrders = access.can('supplier_order_manage', user), canTrackOrders = canSeeSupplierOrders || canReceive || canDeliver || canInvoice || canCancel || canManageSupplierOrders, canSeeReports = access.can('reports', user);
     document.querySelectorAll('[data-view="movimientosView"], [data-view="conteosView"], [data-summary-view="movimientosView"], [data-summary-view="conteosView"], .warehouse-quick-access, #movementDialog').forEach(element => { element.hidden = !canManageInventory; });
     document.querySelectorAll('[data-view="supplierOrdersView"], [data-view="proveedoresView"], [data-view="preciosView"]').forEach(element => { element.hidden = element.dataset.view === 'supplierOrdersView' ? !canSeeSupplierOrders : element.dataset.view === 'preciosView' ? !access.can('supplier_manage', user) : !canSeeSuppliers; });

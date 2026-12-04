@@ -32,6 +32,25 @@ test('la API conserva la comprobación del permiso de auditoría', () => {
   assert.match(fs.readFileSync(require.resolve('../audit.js'), 'utf8'), /BioAccess\?\.can\('audit'\)/);
 });
 
+test('C9-02: Vercel publica la consulta permanente por el servidor de auditoría', () => {
+  const config = JSON.parse(fs.readFileSync(require.resolve('../vercel.json'), 'utf8'));
+  const route = config.rewrites.find(item => item.source === '/api/audit/quotation-history');
+  assert.equal(route?.destination, '/api/internal-orders-handler?__forward_path=audit/quotation-history');
+  assert.equal(typeof require('../api/internal-orders-handler'), 'function');
+});
+
+test('C9-02: una respuesta HTML 404 muestra un aviso legible', async () => {
+  const status = { textContent: '' };
+  const audit = loadAudit({}, true, {
+    location: { hash: '#auditoria' },
+    document: { querySelector: selector => selector === '#auditPermanentStatus' ? status : null, querySelectorAll: () => [] },
+    fetch: async () => ({ ok: false, status: 404, json: async () => { throw new SyntaxError('Unexpected token'); } })
+  });
+  await audit.refreshQuotationHistory();
+  assert.match(status.textContent, /servicio de bajas permanentes no está publicado \(404\)/);
+  assert.doesNotMatch(status.textContent, /Unexpected token/);
+});
+
 test('C8-04: Auditoría conserva una fila por cancelación con folio, motivo y responsable',()=>{
   const audit=loadAudit({'nexo-sales-quotations':[{id:'COT-QA',status:'cancelled',createdAtISO:'2026-11-30T12:00:00Z',statusHistory:[{status:'cancelled',at:'2026-11-30T13:00:00Z',by:'Usuario QA',reason:'Motivo de cancelación QA'}]}]});
   const row=audit.collect().find(row=>row.title==='Cotización cancelada');
@@ -81,4 +100,20 @@ test('la paginación limita a 25 registros y ajusta páginas fuera de rango', ()
   const adjusted = audit.paginate(rows, 99, 25);
   assert.equal(adjusted.page, 3);
   assert.equal(adjusted.rows.length, 11);
+});
+
+test('C9-08: Auditoría muestra referencias comerciales y traduce el cambio de sesión',()=>{
+  const fields=new Map(),document={querySelector(selector){if(!fields.has(selector))fields.set(selector,{value:'',textContent:'',innerHTML:'',hidden:false,addEventListener(){},closest(){return null}});return fields.get(selector)},querySelectorAll(){return[]}};
+  const audit=loadAudit({'nexo-order-operations-v1':{receipts:[{id:'RECEIPT-1796251431178',reference:'FACT-QA-08'}],shipments:[{id:'DELIVERY-1796163953032',folio:'REM-QA-08'}]},'nexo-sales-quotations':[{id:'COT-QA-08',statusHistory:[{status:'cancelled',at:'2026-12-02T12:00:00Z',by:'QA',reason:'Prueba'}]}],'nexo-access-v1':{audit:[{id:'ACL-QA-08',type:'session_user_changed',at:'2026-12-02T13:00:00Z'}]}},true,{document,BioReceiptPresentation:require('../receipt-presentation'),BioDeliveryPresentation:require('../delivery-presentation'),lucide:{createIcons(){}}});
+  audit.render();const html=fields.get('#auditList').innerHTML;
+  assert.match(html,/Cambio de usuario de sesión/);assert.match(html,/COT-QA-08/);
+  assert.match(html,/FACT-QA-08/);assert.match(html,/REM-QA-08/);
+  assert.doesNotMatch(html.replace(/<[^>]*>/g,''),/quotation-cancelled:|RECEIPT-1796251431178|DELIVERY-1796163953032|session_user_changed/);
+});
+
+test('C9-08: la baja permanente muestra el folio sin su identificador técnico',async()=>{
+  const fields=new Map(),document={querySelector(selector){if(!fields.has(selector))fields.set(selector,{value:'',textContent:'',innerHTML:'',hidden:false,addEventListener(){},closest(){return null}});return fields.get(selector)},querySelectorAll(){return[]}};
+  const audit=loadAudit({},true,{document,location:{hash:'#auditoria'},fetch:async()=>({ok:true,json:async()=>({records:[{id:'QUOTATION:3e255608-f8f2-4444-afbd-4c1432221fc5',quotationId:'COT-261202-0001',eventType:'quotation_cancelled',actorName:'Administrador PROBIOLAB',occurredAt:'2026-12-02T16:39:46Z',reason:'QA C9 prueba de baja',workspace:'training'}]})}),__BIO_TRAINING__:true,lucide:{createIcons(){}}});
+  await audit.refreshQuotationHistory();const html=fields.get('#auditList').innerHTML.replace(/<[^>]*>/g,'');
+  assert.match(html,/COT-261202-0001/);assert.match(html,/QA C9 prueba de baja/);assert.doesNotMatch(html,/QUOTATION:3e255608/);
 });

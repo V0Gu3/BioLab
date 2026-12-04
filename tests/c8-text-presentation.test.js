@@ -15,10 +15,41 @@ test('C8-14: Auditoría traduce los eventos de divisas sin cambiar sus identific
 });
 test('C8-14: una recepción muestra la referencia comercial y conserva el ID técnico para sus vínculos',()=>{
  const item={id:'RECEIPT1794192036990',reference:'QA-REM-C8-001'},before=JSON.stringify(item);assert.equal(receipt.folioLabel(item),'QA-REM-C8-001');assert.match(receipt.folioLabel({...item,reference:item.id}),/no capturado/);assert.match(receipt.folioLabel({...item,reference:'foto.jpeg'}),/no capturado/);assert.equal(JSON.stringify(item),before);
+ assert.match(receipt.reference({...item,reference:item.id}),/no capturado/);
 });
-test('C8-14: limpiar borrador describe una limpieza local sin prometer registro en auditoría',()=>{
- const fields=new Map(),$=selector=>{if(!fields.has(selector))fields.set(selector,{value:'QA',style:{},addEventListener(type,callback){this.callback=callback},showModal(){}});return fields.get(selector)},c=vm.createContext({$,quotationDraftItems:[{}],quotationTotals:()=>({}),quotationAmountsLabel:()=> 'USD 100.00',setModalBackgroundBlur(){},lucide:{createIcons(){}},resetQuotationDraft(){},showToast(){}});
- vm.runInContext(app.split('\n').find(line=>line.startsWith('function showActionConfirmation('))+app.split('\n').find(line=>line.startsWith("$('#cancelQuotation').addEventListener(")),c);$('#cancelQuotation').callback();assert.match($('#actionConfirmNote').textContent,/Se limpiará la captura actual/);assert.doesNotMatch($('#actionConfirmNote').textContent,/bitácora|auditoría/);
+
+test('C9-08: los avisos y la entrega parcial concuerdan con una sola unidad',()=>{
+ const source=app.match(/function notificationProcesses\(\)\{[\s\S]*?\n\}/)?.[0];assert.ok(source);
+ const context=vm.createContext({products:[{id:'P1',active:true}],isInventoryTracked:()=>true,status:()=>['Bajo','low'],commercialOrders:[{status:'draft'}],localStorage:{getItem:()=>JSON.stringify({supplierOrders:[{status:'draft'}],supplierOrderLines:[],receipts:[]})},serverAlerts:[]});
+ vm.runInContext(source,context);const alerts=context.notificationProcesses();assert.equal(alerts.find(item=>item.id==='inventory').detail,'1 producto requiere atención');assert.equal(alerts.find(item=>item.id==='client-orders').detail,'1 pedido pendiente');assert.equal(alerts.find(item=>item.id==='supplier-orders').detail,'1 propuesta pendiente');
+ const line=orders.split('\n').find(item=>item.includes('const readiness = state ==='));assert.ok(line);const readiness=vm.runInNewContext(`${line}\nreadiness`,{state:'partial',availability:{ready:false,available:1,requested:2},needsSupplierRelation:false});assert.equal(readiness,'1 unidad disponible de 2 solicitadas; abre el expediente para una entrega parcial.');
+});
+
+test('C9-08: Conteos escribe una unidad disponible',()=>{
+ const fields=new Map(),$=selector=>{if(!fields.has(selector))fields.set(selector,{innerHTML:'',textContent:''});return fields.get(selector)};
+ const line=app.split('\n').find(item=>item.includes("$('#countBody').innerHTML=countableProducts.map"));assert.ok(line);
+ vm.runInNewContext(line,{$,countWarehouseId:()=> '1',products:[{id:'P1',name:'Producto QA'}],countWarehouseStock:()=>1,countWarehouseAvailable:()=>1,countWarehouseQuarantine:()=>0,productImageMarkup:()=>'',escapeHtml:String,updateCountControls(){}});
+ assert.match(fields.get('#countBody').innerHTML,/1 disponible/);assert.doesNotMatch(fields.get('#countBody').innerHTML,/1 disponibles/);
+});
+
+test('C9-08: Movimientos conserva el vínculo interno y muestra el folio comercial',()=>{
+ const source=app.split('\n').find(item=>item.startsWith('function integratedInventoryMovements()'));assert.ok(source);
+ const orderStore={inventoryMovements:[{id:'INV-IN-QA',sourceDocumentId:'RECEIPT-1796251431178',type:'entry',quantity:1,productId:'P1'}],receipts:[{id:'RECEIPT-1796251431178',reference:'FACT-QA-08'}],shipments:[]};
+ const context=vm.createContext({localStorage:{getItem:()=>JSON.stringify(orderStore)},products:[{id:'P1',name:'Producto QA'}],movements:[],window:{BioReceiptPresentation:receipt},isWarehouseMovement:()=>true,movementDate:()=>new Date(0)});
+ vm.runInContext(source,context);const row=context.integratedInventoryMovements()[0];assert.equal(row.id,'INV-IN-QA');assert.equal(row.displayFolio,'FACT-QA-08');
+ assert.equal(require('../delivery-presentation').folioLabel({id:'DELIVERY-1796163953032',folio:'REM-QA-08'}),'REM-QA-08');
+ assert.equal(require('../delivery-presentation').folioLabel({id:'DELIVERY-1796163953032',folio:'DELIVERY-1796163953032'}),'Remisión sin folio comercial');
+});
+
+test('C9-08: Seguimiento muestra una unidad autorizada y reservada',()=>{
+ const line=orders.split('\n').find(item=>item.includes('class="order-tracking-row ${request.id'));assert.ok(line);
+ const request={id:'PI-QA',customerName:'Cliente QA',requestDate:'2026-12-03',type:'customer_order'},progress={lines:[{}],requested:1,reserved:1,purchasePercent:0,receivePercent:0,deliverPercent:0,invoicePercent:0,purchased:0,purchaseRequired:0,received:0,delivered:0},stage={id:'pending',label:'Pendiente'};
+ const html=vm.runInNewContext(`(function(){${line}})()`,{request,progress,stage,trackingSelectedRequestId:'PI-QA',escapeHtml:String,formatDate:String,stageDisplay:()=>''});
+ assert.match(html,/1 unidad autorizada · 1 unidad reservada/);assert.doesNotMatch(html,/1 autorizadas|1 reservadas/);
+});
+test('C9-08: descartar el borrador deja un registro auditable',()=>{
+ const fields=new Map(),$=selector=>{if(!fields.has(selector))fields.set(selector,{value:'QA',style:{},addEventListener(type,callback){this.callback=callback},showModal(){}});return fields.get(selector)},movements=[],c=vm.createContext({$,movements,quotationDraftFolio:'COT-QA-08',quotationDraftItems:[{}],quotationTotals:()=>({}),quotationAmountsLabel:()=> 'USD 100.00',setModalBackgroundBlur(){},lucide:{createIcons(){}},newMovement:data=>({...data,id:'MOV-QA'}),save(){this.saved=true},resetQuotationDraft(){},showToast(){}});
+ vm.runInContext(app.split('\n').find(line=>line.startsWith('function showActionConfirmation('))+app.split('\n').find(line=>line.startsWith("$('#cancelQuotation').addEventListener(")),c);$('#cancelQuotation').callback();assert.match($('#actionConfirmNote').textContent,/registrado en Auditoría/);vm.runInContext('pendingConfirmedAction()',c);assert.equal(movements.length,1);assert.match(movements[0].detail,/COT-QA-08/);assert.equal(movements[0].title,'Borrador de cotización descartado');
 });
 test('C8-14: el compromiso se presenta como fecha local y el seguimiento usa una confirmación sin error de género',()=>{
  const field={},line={committedDate:'2026-11-30',quantityRequested:1,quantityReceived:1,quantityDelivered:0},request={id:'PI-QA',customerName:'QA',status:'active'},dossierDate=require('../delivery-presentation').format,context={q:()=>field,line,request,actor:{name:'QA'},core:{STATUS_LABELS:{}},escapeHtml:String,dossierDate};
@@ -28,4 +59,9 @@ test('C8-14: el compromiso se presenta como fecha local y el seguimiento usa una
 test('C8-14: una cotización de una partida con condiciones habituales cabe en una página sin perder importes',async()=>{
  const quote={id:'COT-QA-C8-14',client:'Cliente QA',createdAt:'2026-11-30',currency:'MXN',taxRate:16,validityDays:30,paymentDate:'2026-12-30',paymentTerms:'Pago de contado mediante depósito o transferencia. El pago se realizará conforme a esta condición. con depósito o transferencia a nuestra cuenta bancaria BBVA No. 0112390566 CLABE 012680001123905664.',pricePolicy:'Los precios están sujetos a modificación sin previo aviso. En caso de una devaluación fortuita mayor al 5%, se recotizará.',cancellationPolicy:'Una vez fincada la orden de compra no se aceptan cancelaciones.',items:[{name:'Glycine 1 KG',quantity:1,unitPrice:1214.48,currency:'MXN'}]};
  const before=JSON.stringify(quote),pdf=await renderQuotation(quote),text=pdf.calls.map(call=>String(call.value)).join(' ');assert.equal(pdf.document.getNumberOfPages(),1);assert.match(text,/1,408\.80/);assert.match(text,/0112390566/);assert.match(text,/cancelaciones/);assert.equal(JSON.stringify(quote),before);
+});
+test('C9-08: la firma comparte página con la última condición en una cotización de dos partidas',async()=>{
+ const quote={id:'COT-QA-C9-08',client:'Escuela Superior',contact:'Enrique Martinez',createdAt:'2026-11-30',validityDays:30,currency:'MXN',taxRate:16,paymentTerms:'Pago de contado mediante depósito o transferencia. El pago se realizará conforme a esta condición. con depósito o transferencia a nuestra cuenta bancaria BBVA No. 0112390566 CLABE 012680001123905664.',pricePolicy:'Los precios están sujetos a modificación sin previo aviso. En caso de una devaluación fortuita mayor al 5%, se recotizará.',cancellationPolicy:'Una vez fincada la orden de compra no se aceptan cancelaciones.',items:[{name:'Producto A',quantity:1,unitPrice:705.15},{name:'Producto B',quantity:1,unitPrice:4392.84}]};
+ const pdf=await renderQuotation(quote),signature=pdf.calls.find(call=>call.value==='ATENTAMENTE'),lastCondition=pdf.calls.findLast(call=>Array.isArray(call.value)&&call.value.includes('CANCELACIÓN'));
+ assert.equal(pdf.document.getNumberOfPages(),2);assert.ok(signature);assert.ok(lastCondition);assert.equal(signature.page,lastCondition.page);
 });

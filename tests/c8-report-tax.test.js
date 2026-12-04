@@ -76,6 +76,32 @@ test('C8-10: las filas por moneda suman las unidades reales y los pedidos activo
   assert.ok(rows.every(row=>row['Estado Pedido']==='Activa'));assert.equal(sheetRows(ui.workbook(),'OC proveedores')[0]['Estado OC'],'Confirmada');assert.equal(JSON.stringify(state),before);
 });
 
+test('C9-05: Excel identifica la cotización de cada moneda, compra y remisión',async()=>{
+  const id='PI-261202-0002',usd='COT-261202-0003',mxn='COT-261202-0002',lineUsd=`LIN-${id}-001`,lineMxn=`LIN-${id}-002`;
+  const state={
+    'nexo-commercial-orders':[{id,quotationId:usd,quotationIds:[usd,mxn],status:'active',currency:'MULTI',items:[
+      {sku:'1652262',quantity:1,unitPrice:842.67,currency:'USD',taxRate:16,sources:[{quotationId:usd}]},
+      {sku:'1652262',quantity:1,unitPrice:18217.3,currency:'MXN',taxRate:16,sources:[{quotationId:mxn}]}
+    ]}],
+    'nexo-sales-quotations':[{id:usd,taxRate:16},{id:mxn,taxRate:16}],
+    'nexo-order-operations-v1':{
+      requisitions:[{id,type:'customer_order',source:'quotation_client_order',clientOrderId:id,quotationId:usd,status:'confirmed'}],
+      orderLines:[{id:lineUsd,requisitionId:id,catalog:'1652262',description:'Reactivo USD',quantityRequested:1,currency:'USD'},{id:lineMxn,requisitionId:id,catalog:'1652262',description:'Reactivo MXN',quantityRequested:1,currency:'MXN'}],
+      supplierOrders:[{id:'OCP-261202-0001',status:'confirmed',currency:'USD'}],
+      supplierOrderLines:[{supplierOrderId:'OCP-261202-0001',requisitionId:id,orderLineId:lineUsd,quantity:1,unitPrice:100,currency:'USD'},{supplierOrderId:'OCP-261202-0001',requisitionId:id,orderLineId:lineMxn,quantity:1,unitPrice:100,currency:'MXN'}],
+      shipments:[{id:'S',folio:'REM-261202-0003',requisitionId:id,items:[{orderLineId:lineMxn,quantity:1}]}]
+    }
+  };
+  const ui=reportUI(state),record=(await ui.api.reportData()).records[0];ui.api.setLatest({records:[record],summary:{},pagination:{page:1,pages:1,total:1}});ui.api.render();
+  assert.match(ui.elements.get('#internalOrdersList').innerHTML,new RegExp(mxn));
+  await ui.api.exportReport();
+  const summary=sheetRows(ui.workbook(),'Resumen pedidos');
+  assert.deepEqual(summary.map(row=>[row.Moneda,row['Cotización origen']]),[['USD',usd],['MXN',mxn]]);
+  assert.deepEqual(sheetRows(ui.workbook(),'Detalle productos').map(row=>row['Cotización origen']),[usd,mxn]);
+  assert.deepEqual(sheetRows(ui.workbook(),'OC proveedores').map(row=>row['Cotización origen']),[usd,mxn]);
+  assert.equal(sheetRows(ui.workbook(),'Remisiones')[0]['Cotización origen'],mxn);
+});
+
 test('C8-01: la ruta real de Pruebas incluye el IVA de origen en pantalla y ambas hojas del Excel', async () => {
   const state = historicalFixture(), before = JSON.stringify(state), ui = reportUI(state);
   const report = await ui.api.reportData();

@@ -38,6 +38,8 @@ test('el selector mantiene el control de habilitación únicamente para el admin
   assert.match(workspace, /\['administrator', 'developer'\]\.includes\(user\?\.role\)/);
   assert.match(workspace, /access\.can\('sandbox', user\)/);
   assert.match(workspace, /\[data-view="auditView"\]/);
+  assert.match(workspace, /link\.hidden = !access\.can\('audit', user\)/);
+  assert.doesNotMatch(workspace, /link\.hidden = state\.mode === 'training' \|\| !access\.can\('audit', user\)/);
 });
 
 test('el pedido interno de pruebas selecciona cotizaciones de capacitación sin consultar operación', () => {

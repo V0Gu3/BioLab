@@ -5,6 +5,27 @@
 })(typeof globalThis !== 'undefined' ? globalThis : this, function () {
   const n = value => Number.isFinite(Number(value)) ? Number(value) : 0;
   const round = value => Math.round((n(value) + Number.EPSILON) * 100) / 100;
+  const uniqueIds = values => [...new Set(values.filter(Boolean).map(String))];
+  function itemQuotationIds(item = {}) {
+    item ||= {};
+    return uniqueIds([...(item.sources || []).map(source => source.quotationId), item.quotationId]);
+  }
+  function orderQuotationIds(order = {}) {
+    const explicit = [...(order.quotationIds || []), ...(order.sourceQuotations || []).map(source => source.quotationId), ...(order.items || []).flatMap(itemQuotationIds)];
+    const ids = uniqueIds(explicit);
+    return ids.length ? ids : uniqueIds([order.quotationId]);
+  }
+  function lineQuotationIds(order = {}, line = {}, orderLines = []) {
+    const direct = itemQuotationIds(line);
+    if (direct.length) return direct;
+    const index = orderLines.findIndex(candidate => String(candidate.id) === String(line.id));
+    const byId = line.id ? (order.items || []).find(item => String(item.orderLineId || '') === String(line.id)) : null;
+    const item = byId || (index >= 0 ? order.items?.[index] : null);
+    const fromItem = itemQuotationIds(item);
+    if (fromItem.length) return fromItem;
+    const orderIds = orderQuotationIds(order);
+    return orderIds.length === 1 ? orderIds : [];
+  }
   function taxRate(record) {
     if (record.taxRate != null && record.taxRate !== '') return Math.max(0, n(record.taxRate));
     const buckets = record.totalsByCurrency || record.byCurrency || [];
@@ -55,5 +76,5 @@
     const discountTotal=round(accumulatedDiscount(previous+qty)-accumulatedDiscount(previous)),taxable=round(subtotal-discountTotal);
     return {quantity:qty,unitPrice:n(item.unitPrice),discount:n(item.discount),discountTotal,subtotal,taxable,total:taxable,currency:item.currency,netUnitPrice:qty?round(taxable/qty):0};
   }
-  return { round, taxRate, snapshot, effectiveSnapshot, deliveryAmounts };
+  return { round, taxRate, snapshot, effectiveSnapshot, deliveryAmounts, itemQuotationIds, orderQuotationIds, lineQuotationIds };
 });

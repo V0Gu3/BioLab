@@ -42,8 +42,8 @@ test('el traspaso ofrece únicamente productos con existencia en el almacén de 
 test('las salidas, mermas y traspasos explican la falta de existencia antes de guardar', () => {
   assert.match(app, /function movementStockCheck/);
   assert.match(app, /id="movementStockFeedback"/);
-  assert.match(app, /No hay existencia suficiente en \$\{movementWarehouseLabel\(warehouseId\)\}/);
-  assert.match(app, /No hay existencia suficiente en \$\{movementWarehouseLabel\(from\)\}/);
+  assert.match(app, /No hay existencia libre suficiente en \$\{movementWarehouseLabel\(warehouseId\)\}/);
+  assert.match(app, /showToast\(movementStockMessage\(stockCheck,type,from\)\)/);
   assert.match(app, /\$\('#quantity'\)\.addEventListener\('input',updateMovementStockFeedback\)/);
 });
 

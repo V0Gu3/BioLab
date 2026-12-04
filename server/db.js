@@ -897,14 +897,16 @@ async function lockOrderBalances(db,workspace){
 async function registerClientAdvance(db,clientId,input,user,workspace='operational'){
   return transaction(db,async db=>{
     await lockOrderBalances(db,workspace);
-    const state=await readStateKeys(db,['nexo-clients','nexo-commercial-orders'],workspace),clients=state['nexo-clients']||[],orders=state['nexo-commercial-orders']||[],customer=clients.find(row=>String(row.id)===String(clientId));
+    const state=await readStateKeys(db,['nexo-clients','nexo-commercial-orders','nexo-sales-quotations','nexo-order-operations-v1'],workspace),clients=state['nexo-clients']||[],orders=state['nexo-commercial-orders']||[],customer=clients.find(row=>String(row.id)===String(clientId));
     if(!customer||!userOwnsClient(customer,user))throw Object.assign(new Error('El cliente no está disponible para tu cartera.'),{status:403});
     if(!/^[A-Za-z0-9-]{12,100}$/.test(String(input.requestId||'')))throw Object.assign(new Error('Actualiza el formulario para identificar esta operación.'),{status:400});
     const prior=(customer.advances||[]).find(row=>row.requestId===input.requestId);
     if(prior){const orderId=prior.applications?.[0]?.orderId;return {client:customer,order:orders.find(row=>row.id===orderId)||null,advance:prior,duplicate:true,applied:(prior.applications||[]).reduce((sum,row)=>sum+Number(row.amount||0),0)};}
     const order=input.orderId?orders.find(row=>String(row.id)===String(input.orderId)):null;
     if(input.orderId&&(!order||String(order.clientId)!==String(customer.id)))throw Object.assign(new Error('El pedido no pertenece al cliente seleccionado.'),{status:400});
-    let result;try{result=clientAdvances.register(clientAdvances.reconcile(customer,orders,user.name,timestamp()),order,input,user.name,timestamp(),'ANT-'+crypto.randomUUID())}catch(error){throw Object.assign(error,{status:400})}
+    const currentOrder=order?.items?.length?commercialMoney.effectiveSnapshot(order,state['nexo-sales-quotations']||[],state['nexo-order-operations-v1']||{}):order;
+    let result;try{result=clientAdvances.register(clientAdvances.reconcile(customer,orders,user.name,timestamp()),currentOrder,input,user.name,timestamp(),'ANT-'+crypto.randomUUID())}catch(error){throw Object.assign(error,{status:400})}
+    if(result.order)result.order={...order,advanceApplications:result.order.advanceApplications,paymentSummary:result.order.paymentSummary,advanceSettlementChecked:true};
     await writeState(db,'nexo-clients',clients.map(row=>row.id===customer.id?result.client:row),user.name,user.id,workspace,{allowAdvanceSettlement:true});
     if(result.order)await writeState(db,'nexo-commercial-orders',orders.map(row=>row.id===result.order.id?result.order:row),user.name,user.id,workspace);
     if(workspace!=='training')await rebuildMaterialized(db);

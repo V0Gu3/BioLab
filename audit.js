@@ -14,6 +14,12 @@
   };
   const labels = { document: 'Documento', movement: 'Movimiento', operation: 'Operación', currency: 'Divisas', access: 'Acceso' };
   const icons = { document: 'file-check-2', movement: 'arrow-right-left', operation: 'workflow', currency: 'landmark', access: 'key-round' };
+  const accessTitles={session_user_changed:'Cambio de usuario de sesión',workspace_mode_changed:'Cambio de espacio de trabajo',workspace_training_changed:'Cambio de configuración de Pruebas',user_updated:'Usuario actualizado',user_created:'Usuario creado',user_deleted:'Usuario eliminado',role_permissions_updated:'Permisos del perfil actualizados'};
+  const technicalId=value=>/^(?:RECEIPT|DELIVERY)-?\d+$|^quotation-cancelled:|^QUOTATION:[0-9a-f-]+$/i.test(text(value));
+  function displayReference(item,operations){
+    const resolve=value=>{const raw=text(value);if(!raw)return '';if(raw.startsWith('quotation-cancelled:'))return raw.split(':')[1]||'';const receipt=(operations.receipts||[]).find(entry=>text(entry.id)===raw);if(receipt)return root.BioReceiptPresentation?.folioLabel?.(receipt)||text(receipt.reference)||'Recepción sin folio comercial';const shipment=(operations.shipments||[]).find(entry=>text(entry.id)===raw);if(shipment)return root.BioDeliveryPresentation?.folioLabel?.(shipment)||'Remisión sin folio comercial';return technicalId(raw)?'':raw;};
+    return [...new Set([resolve(item.reference),resolve(item.id)].filter(value=>value&&value!=='Sin referencia'))].join(' · ')||'Sin referencia comercial';
+  }
   let visible = [], auditPage = 1;
   let permanentHistory=[],historyTimer,historySequence=0;
   const workspace=()=>root.__BIO_TRAINING__===true?'training':'operational';
@@ -24,8 +30,9 @@
     [['q','auditSearch'],['from','auditDateFrom'],['to','auditDateTo']].forEach(([key,id])=>{const value=q(`#${id}`)?.value;if(value)params.set(key,value);});
     historyStatus('Consultando bajas en la auditoría permanente…');
     try{
-      const response=await root.fetch(`/api/audit/quotation-history?${params}`,{credentials:'same-origin',headers:{'X-Bio-Workspace':space}}),body=await response.json();
-      if(!response.ok)throw Error(body.error||'No fue posible consultar las bajas permanentes.');
+      const response=await root.fetch(`/api/audit/quotation-history?${params}`,{credentials:'same-origin',headers:{'X-Bio-Workspace':space}}),body=await response.json().catch(()=>null);
+      if(!response.ok)throw Error(body?.error||(response.status===404?'El servicio de bajas permanentes no está publicado (404).':'No fue posible consultar las bajas permanentes.'));
+      if(!Array.isArray(body?.records))throw Error('El servicio de bajas permanentes devolvió una respuesta inválida.');
       if(request!==historySequence||workspace()!==space)return;
       permanentHistory=body.records||[];
       historyStatus(`${space==='training'?'Pruebas':'Operativo'} · ${body.truncated?'Últimas 200 bajas; usa el folio o las fechas para consultar registros anteriores.':`${permanentHistory.length} bajas verificadas en el servidor.`} Horario de Ciudad de México.`);
@@ -48,7 +55,7 @@
     const operational = read('nexo-order-operations-v1', {}), rows = [];
     (operational.auditLog || []).forEach(item => rows.push(record('operation', 'Flujo operativo', item, { title: root.BioOrderLabels?.auditActionLabel(item.action) || item.action, reference: item.reference || item.entityId })));
     const manual=read('nexo-movements',[])||[],manualIds=new Set(manual.map(item=>String(item.id)));
-    (operational.inventoryMovements || []).filter(item=>!manualIds.has(String(item.id))&&!manualIds.has(String(item.folio))).forEach(item => rows.push(record('movement', 'Inventario operativo', item, { title: `${item.type === 'entry' ? 'Entrada' : 'Salida'} de almacén`, reference: item.sourceDocumentId || item.requisitionId, detail: `${item.catalog || 'Producto'} · ${item.quantity || 0} uds. · ${item.reason || ''}`, downloadKind: 'inventory', downloadId: item.id })));
+    (operational.inventoryMovements || []).filter(item=>!manualIds.has(String(item.id))&&!manualIds.has(String(item.folio))).forEach(item => rows.push(record('movement', 'Inventario operativo', item, { title: `${item.type === 'entry' ? 'Entrada' : 'Salida'} de almacén`, reference: item.sourceDocumentId || item.requisitionId, detail: `${item.catalog || 'Producto'} · ${item.quantity || 0} ${Number(item.quantity)===1?'ud.':'uds.'} · ${item.reason || ''}`, downloadKind: 'inventory', downloadId: item.id })));
     manual.forEach(item => rows.push(record(['entrada','salida','traspaso','merma'].includes(String(item.type).toLowerCase())?'movement':'operation', 'Movimientos', item, { reference: item.detail, detail: `${item.title || item.type || 'Movimiento'}${item.evidence?.length ? ` · ${item.evidence.length} evidencia${item.evidence.length === 1 ? '' : 's'} con huella SHA-256` : ''}` })));
 
     const documentSources = [
@@ -71,7 +78,7 @@
     ];
     operationalDocuments.forEach(([key, origin, title, kind]) => (operational[key] || []).forEach(item => rows.push(record('document', origin, item, { title, reference: item.supplierOrderId || item.requisitionId || (item.supplierOrderIds || []).join(', '), detail: item.supplierName || item.observations || item.type || item.status, downloadKind: kind }))));
     (read('nexo-fx-v1', {}).audit || []).forEach(item => rows.push(record('currency', 'Divisas', item, { title: root.BioFX?.auditPresentation?.(item)?.title || ({daily_rates_confirmed:'Actualización diaria confirmada',daily_sources_consulted:'Fuentes diarias consultadas'})[item.event] || 'Evento de divisas', reference: item.source || item.reason, user: item.userName })));
-    (read('nexo-access-v1', {}).audit || []).forEach(item => rows.push(record('access', 'Seguridad', item, { title: item.type, reference: item.entityId || `${item.before || ''} → ${item.after || ''}` })));
+    (read('nexo-access-v1', {}).audit || []).forEach(item => rows.push(record('access', 'Seguridad', item, { title: accessTitles[item.type]||'Evento de acceso', reference: item.type==='session_user_changed'?'Cambio de sesión':item.entityId || `${item.before || ''} → ${item.after || ''}` })));
     const seen = new Set();
     return rows.filter(item => { const key = `${item.category}|${item.id}`; if (seen.has(key)) return false; seen.add(key); return true; }).sort((a, b) => new Date(b.at) - new Date(a.at));
   }
@@ -95,7 +102,8 @@
     const page = paginate(visible, auditPage, pageSize()); auditPage = page.page;
     const { size, totalPages, first, last, rows: pageRows } = page;
     q('#auditTotal').textContent = all.length; q('#auditDocuments').textContent = all.filter(item => item.category === 'document').length; q('#auditMovements').textContent = all.filter(item => item.category === 'movement').length; q('#auditUsers').textContent = new Set(all.map(item => item.user).filter(Boolean)).size; q('#auditResultCount').textContent = visible.length ? `Mostrando ${first + 1}–${last} de ${visible.length} registros${visible.length !== all.length ? ` · ${all.length} totales` : ''}` : `0 de ${all.length} registros`;
-    q('#auditList').innerHTML = pageRows.map(item => { const shown = displayDate(item.at); return `<article class="audit-entry"><div class="audit-entry-main"><span class="audit-entry-icon"><i data-lucide="${icons[item.category]}"></i></span><div><strong>${escapeHtml(item.title)}</strong><small>${escapeHtml(item.detail || item.id)}</small><span class="audit-kind">${labels[item.category]}</span></div></div><div><strong>${escapeHtml(item.origin)}</strong><small>${escapeHtml(item.reference)} · ${escapeHtml(item.id)}</small></div><div><strong>${escapeHtml(item.user)}</strong><small>Responsable registrado</small></div><div><strong>${escapeHtml(shown.date)}</strong><small>${escapeHtml(shown.time)}</small></div>${item.downloadKind ? `<button class="audit-download" data-audit-download="${escapeHtml(item.id)}" title="Descargar documento"><i data-lucide="download"></i></button>` : '<span></span>'}</article>`; }).join('') || '<div class="audit-empty"><i data-lucide="file-search"></i><strong>No hay registros con estos filtros</strong><span>Ajusta la búsqueda o el periodo consultado.</span></div>';
+    const operations=read('nexo-order-operations-v1',{});
+    q('#auditList').innerHTML = pageRows.map(item => { const shown = displayDate(item.at); return `<article class="audit-entry"><div class="audit-entry-main"><span class="audit-entry-icon"><i data-lucide="${icons[item.category]}"></i></span><div><strong>${escapeHtml(item.title)}</strong><small>${escapeHtml(item.detail || (technicalId(item.id)?'Registro histórico':item.id))}</small><span class="audit-kind">${labels[item.category]}</span></div></div><div><strong>${escapeHtml(item.origin)}</strong><small>${escapeHtml(displayReference(item,operations))}</small></div><div><strong>${escapeHtml(item.user)}</strong><small>Responsable registrado</small></div><div><strong>${escapeHtml(shown.date)}</strong><small>${escapeHtml(shown.time)}</small></div>${item.downloadKind ? `<button class="audit-download" data-audit-download="${escapeHtml(item.id)}" title="Descargar documento"><i data-lucide="download"></i></button>` : '<span></span>'}</article>`; }).join('') || '<div class="audit-empty"><i data-lucide="file-search"></i><strong>No hay registros con estos filtros</strong><span>Ajusta la búsqueda o el periodo consultado.</span></div>';
     const pagination = q('#auditPagination'); if (pagination) pagination.hidden = visible.length === 0;
     if (q('#auditPageInfo')) q('#auditPageInfo').textContent = `Página ${auditPage} de ${totalPages}`;
     if (q('#auditPrevious')) q('#auditPrevious').disabled = auditPage <= 1;

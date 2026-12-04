@@ -11,13 +11,13 @@ test('C8-13: vista previa y descarga identifican el traspaso, referencia y almac
 });
 function form(){
  const fields=new Map(),$=selector=>{if(!fields.has(selector)){const field={value:'',hidden:true,style:{},dataset:{},textContent:'',innerHTML:'',removeAttribute(){},toggleAttribute(name,value){this[name]=value}};field.owner={hidden:false,style:{}};field.closest=()=>field.owner;fields.set(selector,field)}return fields.get(selector)};
- const products=[{id:'P1',supplierId:'S1',a1:2,a2:0}],context=vm.createContext({$,products,document:{querySelectorAll:()=>[]},lucide:{createIcons(){}},generatePurchaseOrderFolio:()=> 'OCP-QA',renderMovementProductResults(){},movementStockFeedbackElement:()=>$('#feedback')});
- for(const prefix of ['function movementWarehouseLabel(','function movementStockCheck(','function updateMovementStockFeedback(','function updateForm(','function changeMovementWarehouse('])vm.runInContext(app.split('\n').find(line=>line.startsWith(prefix)),context);
+ const products=[{id:'P1',supplierId:'S1',a1:2,a2:0}],window={BioOrders:{manualMovementAvailability:(_productId,_warehouseId,physical)=>({physical,available:physical,reserved:0,committed:0})}},context=vm.createContext({$,products,window,document:{querySelectorAll:()=>[]},lucide:{createIcons(){}},generatePurchaseOrderFolio:()=> 'OCP-QA',renderMovementProductResults(){},movementStockFeedbackElement:()=>$('#feedback')});
+ for(const prefix of ['function movementWarehouseLabel(','function movementStockCheck(','function movementStockMessage(','function updateMovementStockFeedback(','function updateForm(','function changeMovementWarehouse('])vm.runInContext(app.split('\n').find(line=>line.startsWith(prefix)),context);
  $('#type').value='traspaso';$('#from').value='2';$('#to').value='2';$('#product').value='P1';$('#quantity').value='1';$('#movementProductSearch').value='Producto seleccionado';$('#movementProductResults').hidden=true;
  return {fields,$,context,products};
 }
 test('C8-13: cambiar almacén conserva el producto y señala falta de existencia sin modificar inventario',()=>{
- const ui=form(),before=JSON.stringify(ui.products);ui.context.changeMovementWarehouse('from');assert.equal(ui.$('#product').value,'P1');assert.equal(ui.$('#movementProductSearch').value,'Producto seleccionado');assert.equal(ui.$('#to').value,'1');assert.match(ui.$('#feedback').textContent,/Disponible: 0/);assert.equal(ui.$('#quantity')['aria-invalid'],true);
+ const ui=form(),before=JSON.stringify(ui.products);ui.context.changeMovementWarehouse('from');assert.equal(ui.$('#product').value,'P1');assert.equal(ui.$('#movementProductSearch').value,'Producto seleccionado');assert.equal(ui.$('#to').value,'1');assert.match(ui.$('#feedback').textContent,/libre: 0/);assert.equal(ui.$('#quantity')['aria-invalid'],true);
  ui.$('#from').value='1';ui.context.changeMovementWarehouse('from');assert.equal(ui.$('#product').value,'P1');assert.equal(ui.$('#quantity')['aria-invalid'],false);assert.equal(JSON.stringify(ui.products),before);
 });
 test('C8-13: las operaciones con respaldo obligatorio no muestran campos opcionales que serían ignorados',()=>{
