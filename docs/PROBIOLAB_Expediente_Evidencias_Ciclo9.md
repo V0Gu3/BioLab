@@ -2,7 +2,7 @@
 
 **Estado:** informe final de evidencia al corte. **Fecha:** 3 de diciembre de 2026, Ciudad de México. **Origen:** `PROBIOLAB_Reporte_de_Pruebas_Ciclo9.pdf`, páginas 9 a 14. **Entorno observado:** espacio Pruebas de `https://probiolab.vercel.app/`.
 
-Este expediente documenta las correcciones implementadas, las pruebas ejecutadas y lo observado en la aplicación publicada. Las capturas originales se conservan en `output/pdf/ciclo9/evidencias/`; el PDF del corte inicial incorpora recortes legibles de ellas. No sustituye una nueva aceptación del equipo de QA.
+Este expediente documenta las correcciones implementadas, las pruebas ejecutadas y lo observado en la aplicación publicada. Las capturas originales se conservan en `output/pdf/ciclo9/evidencias/`. El archivo vigente para entrega es `output/pdf/ciclo9/PROBIOLAB_Informe_de_Cierre_Ciclo9.pdf`: incluye el estado final de los ocho puntos, imágenes de evidencia y la excepción histórica de C9-04. Documenta el cierre técnico; no sustituye la aceptación formal del equipo de QA.
 
 ## Cierre acordado de C9-04 · 4 de diciembre de 2026
 
@@ -34,7 +34,7 @@ Las comprobaciones técnicas posteriores aprobaron **399 pruebas, sin fallas**, 
 
 ## Revisión posterior de cierre · 4 de diciembre de 2026
 
-Esta revisión contrasta el informe del 3 de diciembre con la versión publicada después de integrar Supabase Storage (`488a0e4`). El PDF existente sigue representando el corte anterior; esta sección no debe atribuirle comprobaciones posteriores.
+Esta revisión contrasta el informe del 3 de diciembre con la versión publicada después de integrar Supabase Storage (`488a0e4`). El PDF `PROBIOLAB_Expediente_Evidencias_Ciclo9_Revision_C9-08.pdf` representa ese corte anterior; el informe de cierre indicado arriba incorpora las comprobaciones posteriores.
 
 | Punto | Resultado de la revisión | Estado para cierre |
 | --- | --- | --- |
