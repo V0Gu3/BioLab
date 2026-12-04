@@ -31,6 +31,11 @@
   --line: var(--bio-border);
 }
 
+/* El aviso conserva su fondo amarillo también en oscuro. Sus textos no deben
+   heredar los colores claros de los títulos y textos secundarios del tema. */
+#fxDailyTask strong { color: #5f3b00 !important; }
+#fxDailyTask small { color: #755300 !important; }
+
 /* Estado legible para las validaciones previas de conversión. */
 .confirmation-summary li.confirmation-blocking{background:rgba(214,74,88,.055)}
 .confirmation-summary li.confirmation-warning{background:rgba(222,157,65,.07)}
