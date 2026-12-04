@@ -1,4 +1,17 @@
 const test=require('node:test'),assert=require('node:assert/strict'),fs=require('node:fs'),vm=require('node:vm');
+
+test('C9-08: la plantilla inicial se corrige sin cambiar textos comerciales personalizados', () => {
+ const source=fs.readFileSync(require.resolve('../app.js'),'utf8');
+ const lines=source.split('\n').filter(line=>line.startsWith('const quotationTermsFallback=')||line.startsWith('const legacyPaymentTemplates=')||line.startsWith('function normalizeQuotationTermsSettings('));
+ assert.equal(lines.length,3);
+ const normalize=vm.runInNewContext(`${lines.join('\n')}\nnormalizeQuotationTermsSettings`);
+ const old='{paymentCondition}. El pago se realizará conforme a esta condición.';
+ const corrected=normalize({version:1,paymentTemplate:old});
+ assert.match(corrected.paymentTemplate,/Cuenta bancaria para el pago/);
+ assert.doesNotMatch(corrected.paymentTemplate,/conforme a esta condición/);
+ assert.equal(normalize({version:2,paymentTemplate:old,updatedAt:'2026-11-30'}).paymentTemplate,old);
+ assert.equal(normalize({version:1,paymentTemplate:'{paymentCondition}. Condiciones especiales.'}).paymentTemplate,'{paymentCondition}. Condiciones especiales.');
+});
 const app=fs.readFileSync(require.resolve('../app.js'),'utf8'),orders=fs.readFileSync(require.resolve('../orders.js'),'utf8'),receipt=require('../receipt-presentation');
 const {renderQuotation}=require('./helpers/quotation-pdf');
 test('C8-14: el buscador usa cotización y cotizaciones sin acento incorrecto',()=>{

@@ -678,7 +678,7 @@ function emptyStateForReset(actor) {
     'nexo-sales-quotations': [], 'nexo-commercial-orders': [], 'nexo-quotation-sequences': {},
     'nexo-order-operations-v1': { version: 1, requisitions: [], orderLines: [], supplierOrders: [], supplierOrderLines: [], supplierInvoices: [], receipts: [], inventoryMovements: [], customerInvoices: [], shipments: [], auditLog: [] },
     'nexo-fx-v1': { records: [], audit: [] },
-    'nexo-quotation-terms-v1': { version: 1, paymentTemplate: '{paymentCondition}. El pago se realizará conforme a esta condición.', pricePolicy: '', cancellationPolicy: '', audit: [] }
+    'nexo-quotation-terms-v1': { version: 1, paymentTemplate: '{paymentCondition}. Cuenta bancaria para el pago: BBVA No. 0112390566 CLABE 012680001123905664.', pricePolicy: '', cancellationPolicy: '', audit: [] }
   };
 }
 

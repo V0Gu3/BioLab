@@ -1677,7 +1677,6 @@ header {
 .training-workspace-notice button { margin-left: auto; border: 1px solid color-mix(in srgb, var(--bio-primary) 22%, var(--bio-border)); border-radius: 8px; padding: 7px 9px; background: var(--bio-surface); color: var(--bio-primary-readable); font: 700 8px Manrope, sans-serif; cursor: pointer; }
 .training-workspace-notice button:hover { background: var(--bio-primary-soft); }
 html[data-workspace="training"] .persistence-status { display: none; }
-html[data-workspace="training"] [data-view="auditView"], html[data-workspace="training"] [data-access="audit"] { display: none !important; }
 @media (max-width: 700px) { .training-workspace-notice { margin: 11px 18px -8px; align-items: flex-start; } .training-workspace-notice button { margin-left: 0; } }
 
 /* Capa unificada para ventanas y menús de apoyo.
