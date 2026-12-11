@@ -11,6 +11,7 @@
   const products = () => data('nexo-products');
   const inTraining = () => window.__BIO_TRAINING__ === true || document.documentElement.dataset.workspace === 'training';
   const quoteExpired = quote => window.BioQuotationConversion?.isExpired(quote) === true;
+  const quoteSuperseded = quote => window.BioQuotationConversion?.isSuperseded(quote) === true;
   const quoteStatus = quote => quoteExpired(quote) ? 'Vencida' : 'Vigente';
   const quotationAlreadyConverted = quote => data('nexo-commercial-orders').some(order => String(order.status || '').toLowerCase() !== 'cancelled' && (order.quotationIds || [order.quotationId]).filter(Boolean).map(String).includes(String(quote.id)));
   const sameValue = (left, right) => String(left ?? '') === String(right ?? '');
@@ -19,7 +20,7 @@
   function availableQuotationsFor(client) {
     return quotations().filter(quote => {
       const belongsToClient = String(quote.clientId || '') === String(client.id) || normalized(quote.client) === normalized(client.name);
-      return belongsToClient && !['cancelled', 'required'].includes(normalized(quote.status)) && !quote.locked && !quote.internalOrderId && !quote.commercialOrderId && !quotationAlreadyConverted(quote) && !quoteExpired(quote);
+      return belongsToClient && !['cancelled', 'required'].includes(normalized(quote.status)) && !quoteSuperseded(quote) && !quote.locked && !quote.internalOrderId && !quote.commercialOrderId && !quotationAlreadyConverted(quote) && !quoteExpired(quote);
     });
   }
 
@@ -207,6 +208,30 @@
     finally { state.submitting = false; }
   }
   function openActivationDialog(orderId = null) { const dialog = $('#internalOrderActivationDialog'), field = $('#internalOrderAcceptanceReference'); state.activationOrderId = orderId; field.value = ''; dialog.showModal(); window.lucide?.createIcons(); setTimeout(() => field.focus(), 40); }
+  let cancellationOrderId = null;
+  function openCancellationDialog(order) {
+    cancellationOrderId = order.id;
+    $('#internalOrderCancellationCopy').textContent = `Cancelar ${order.id} dejará sus cotizaciones disponibles. Indica el motivo para conservar la trazabilidad.`;
+    $('#internalOrderCancellationReason').value = '';
+    $('#internalOrderCancellationDialog').showModal();
+    setTimeout(() => $('#internalOrderCancellationReason').focus(), 40);
+  }
+  async function cancelExisting(orderId, reason) {
+    if (state.submitting) return;
+    state.submitting = true;
+    try {
+      await window.BioPersistence?.flush?.({ throwOnError: true });
+      const response = await fetch(`/api/internal-orders/${encodeURIComponent(orderId)}/cancel`, { method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ reason }) });
+      const body = await response.json(); if (!response.ok) throw new Error(body.error || 'No fue posible cancelar el pedido.');
+      reflectSavedOrder(body.data.order);
+      const reflect = () => localStorage.setItem('nexo-sales-quotations', JSON.stringify(body.data.quotations));
+      if (window.BioPersistence?.suspendWrites) window.BioPersistence.suspendWrites(reflect); else reflect();
+      window.dispatchEvent(new CustomEvent('bio:quotation-converted', { detail: { quotations: body.data.quotations, orders: data('nexo-commercial-orders') } }));
+      if (state.id === orderId) reset();
+      toast(`Pedido ${orderId} cancelado.`);
+    } catch (error) { toast(error.message); }
+    finally { state.submitting = false; }
+  }
   async function editExisting(order) {
     const client = clients().find(item => String(item.id) === String(order.clientId) || String(item.name || '').toLowerCase() === String(order.client || '').toLowerCase());
     if (!client) { toast('No se encontró el cliente relacionado con este pedido.'); return; }
@@ -227,9 +252,12 @@
   $('#activateInternalOrder').addEventListener('click', () => { if (!state.client || !state.selected.size || !state.items.length) { toast('Selecciona cliente, al menos una cotización y una partida.'); return; } openActivationDialog(); });
   $('#internalOrderActivationForm').addEventListener('submit', event => { event.preventDefault(); const field = $('#internalOrderAcceptanceReference'), reference = field.value.trim(); if (!reference) { field.focus(); return; } const orderId = state.activationOrderId; $('#internalOrderActivationDialog').close(); state.activationOrderId = null; if (orderId) activateExisting(orderId, reference); else persist(true, reference); });
   document.querySelectorAll('.internal-order-activation-close').forEach(button => button.addEventListener('click', () => $('#internalOrderActivationDialog').close()));
+  $('#internalOrderCancellationForm').addEventListener('submit', event => { event.preventDefault(); const field = $('#internalOrderCancellationReason'), reason = field.value.trim(); if (reason.length < 8) { field.setCustomValidity('Escribe al menos 8 caracteres.'); field.reportValidity(); return; } field.setCustomValidity(''); const id = cancellationOrderId; $('#internalOrderCancellationDialog').close(); cancellationOrderId = null; cancelExisting(id, reason); });
+  $('#internalOrderCancellationReason').addEventListener('input', event => event.target.setCustomValidity(''));
+  document.querySelectorAll('.internal-order-cancellation-close').forEach(button => button.addEventListener('click', () => $('#internalOrderCancellationDialog').close()));
   $('#backToInternalOrders').addEventListener('click', () => document.querySelector('[data-view="salesOrdersView"]')?.click());
   $('#goToNewQuotation').addEventListener('click', reset);
-  $('#commercialOrderList').addEventListener('click', event => { const edit = event.target.closest('[data-edit-internal-order]'), activate = event.target.closest('[data-workflow-activate-internal-order]'); if (!edit && !activate) return; event.stopImmediatePropagation(); const id = (edit || activate).dataset.editInternalOrder || (edit || activate).dataset.workflowActivateInternalOrder, order = data('nexo-commercial-orders').find(item => String(item.id) === String(id)); if (activate && order) openActivationDialog(order.id); else if (edit && order) editExisting(order); }, true);
+  $('#commercialOrderList').addEventListener('click', event => { const edit = event.target.closest('[data-edit-internal-order]'), activate = event.target.closest('[data-workflow-activate-internal-order]'), cancel = event.target.closest('[data-cancel-internal-order]'); if (!edit && !activate && !cancel) return; event.stopImmediatePropagation(); const id = edit?.dataset.editInternalOrder || activate?.dataset.workflowActivateInternalOrder || cancel?.dataset.cancelInternalOrder, order = data('nexo-commercial-orders').find(item => String(item.id) === String(id)); if (activate && order) openActivationDialog(order.id); else if (edit && order) editExisting(order); else if (cancel && order) openCancellationDialog(order); }, true);
   window.addEventListener('bio:new-internal-order', event => { reset(); prefill(event.detail); });
   document.querySelectorAll('[data-view="newInternalOrderView"]').forEach(link => link.addEventListener('click', () => { if (state.openingExisting) { state.openingExisting = false; return; } reset(); }));
   renderClients();

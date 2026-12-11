@@ -24,6 +24,7 @@
   function messageFor(field) {
     if (field.validity.valueMissing) return field.type === 'file' ? 'Adjunta al menos un archivo de evidencia.' : `Completa el campo «${fieldName(field)}».`;
     if (field.validity.typeMismatch) return field.type === 'email' ? 'Captura un correo válido.' : `${fieldName(field)} no tiene un formato válido.`;
+    if (field.id === 'newClientRfc' && field.validity.patternMismatch) return 'Captura un RFC válido: 12 caracteres para persona moral o 13 para persona física, con fecha AAMMDD y homoclave.';
     if (field.validity.rangeUnderflow) {
       if (field.type === 'date') return 'Selecciona una fecha de hoy o posterior.';
       return field.min === '0' ? `${fieldName(field)} no puede ser menor que cero.` : `Captura una cantidad mayor que cero.`;

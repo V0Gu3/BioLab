@@ -43,3 +43,30 @@ test('C8-02: las partidas de varias monedas conservan su moneda e importe sin IV
   assert.ok(result.calls.some(call=>call.value===format(116)));
   assert.ok(result.calls.some(call=>call.value===format(58,'CAD')));
 });
+
+test('C10-10: dos productos con condiciones comerciales mantienen la firma en la primera página',async()=>{
+  const input={...quote([1,2].map(index=>({
+    name:`Reactivo ${index} preparado para pruebas de sensibilidad, con empaque protegido y accesorios de calibración`,
+    unitPrice:100,deliveryDate:'2026-12-12'
+  }))),
+    paymentDate:'2026-12-10',
+    paymentTerms:'Contado. Cuenta bancaria para el pago: BBVA No. 0112390566 CLABE 012680001123905664.',
+    pricePolicy:'Los precios están sujetos a modificación sin previo aviso. En caso de una devaluación fortuita mayor al 5%, se recotizará.',
+    cancellationPolicy:'Una vez fincada la orden de compra no se aceptan cancelaciones.',
+    issuer:{legalName:'PROBIOLAB',office:'Oficina comercial',address:'Ciudad de México',salesEmail:'ventas@example.test'}
+  };
+  for(const preview of [false,true]){
+    const {document,calls}=await renderQuotation(input,preview);
+    assert.equal(document.getNumberOfPages(),1);
+    const signature=calls.find(call=>call.value==='ATENTAMENTE');
+    const cancellation=calls.find(call=>String(call.value)==='CANCELACIÓN');
+    assert.ok(signature.y>cancellation.y&&signature.page===1);
+    assert.ok(calls.find(call=>String(call.value).includes('RFC')).y<269);
+  }
+  const notes='Nota de entrega con plazo y condiciones de resguardo. '.repeat(135);
+  const long=await renderQuotation({...input,notes},true);
+  assert.ok(long.document.getNumberOfPages()>1);
+  const lastPage=long.document.getNumberOfPages();
+  assert.equal(long.calls.find(call=>call.value==='ATENTAMENTE').page,lastPage);
+  assert.ok(long.calls.some(call=>call.page===lastPage&&String(call.value).includes('condiciones de resguardo')));
+});

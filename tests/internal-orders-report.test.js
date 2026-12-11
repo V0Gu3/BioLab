@@ -77,3 +77,34 @@ test('filtra por periodo y permite consultar pedidos internos de toda la operaci
   assert.equal(buildInternalOrdersReport(state(), { id: 'USR-ADMIN', role: 'administrator', name: 'Admin' }, { product: 'PRO-X' }).records.length, 0);
   assert.equal(paginateReport({ ...report, records: [...report.records, ...report.records] }, 2, 1).records.length, 1);
 });
+
+test('C10-09: Todo el histórico muestra los borradores aunque todavía no tengan requisición', () => {
+  const input = state(), user = { id: 'USR-ADMIN', role: 'administrator' };
+  const drafts = [
+    ['PI-261202-0001', '2026-12-02T16:00:00Z'],
+    ['PI-261110-0002', '2026-11-10T15:00:00Z'],
+    ['PI-261208-0002', '2026-12-09T02:00:00Z']
+  ];
+  for (const [id, createdAtISO] of drafts) {
+    input['nexo-commercial-orders'].push({
+      id, createdAtISO, status: 'draft', client: 'Cliente de pruebas', clientNumber: 'C-00006',
+      quotationId: 'COT-QA-09', currency: 'MXN', taxRate: 16,
+      items: [{ productId: 'PRO-QA', number: 'QA-09', name: 'Reactivo QA', quantity: 2, unitPrice: 100, currency: 'MXN' }]
+    });
+  }
+  const inputBefore = JSON.stringify(input);
+  const report = buildInternalOrdersReport(input, user, { status: 'draft' });
+  assert.deepEqual(report.records.map(record => record.id), ['PI-261208-0002', 'PI-261202-0001', 'PI-261110-0002']);
+  const [newest] = report.records;
+  assert.equal(newest.date, '2026-12-08');
+  assert.equal(newest.clientNumber, 'C-00006');
+  assert.deepEqual(newest.quotationIds, ['COT-QA-09']);
+  assert.equal(newest.amount, 232);
+  assert.deepEqual(newest.products.map(product => [product.sku, product.requested, product.purchased, product.delivered]), [['QA-09', 2, 0, 0]]);
+  assert.equal(report.summary.inProgress, 0);
+  assert.equal(buildInternalOrdersReport(input, user, { status: 'draft', month: '12', product: 'PRO-QA' }).records.length, 2);
+  assert.equal(buildInternalOrdersReport(input, user).records.length, 4);
+  assert.equal(JSON.stringify(input), inputBefore);
+  input['nexo-order-operations-v1'].requisitions.push({ id: 'REQ-LEGACY', type: 'customer_order', clientOrderId: newest.id, status: 'draft' });
+  assert.equal(buildInternalOrdersReport(input, user, { status: 'draft' }).records.length, 3);
+});

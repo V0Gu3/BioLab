@@ -55,8 +55,8 @@ test('C9-05: los PDF del pedido, OC y remisión usan el origen de sus partidas',
   vm.runInContext(app.split(/\r?\n/).find(line => line.startsWith('function downloadCommercialOrderDocument(')), appContext);
   appContext.downloadCommercialOrderDocument(order, true);
 
-  const store = { requisitions, orderLines: lines, supplierOrders: [supplierOrder], supplierOrderLines: links, shipments: [remission] };
-  const context = vm.createContext({ window: { BioCommercialMoney: money, BioFlowDocs: flow, jspdf: { jsPDF() {} } }, store, commercialOrders: () => [order, otherOrder], requestLines: requestId => lines.filter(line => line.requisitionId === requestId), supplierOrderStatusLabel: () => 'Confirmada', financialRequestLines: request => lines.filter(line => line.requisitionId === request.id), documentSupplyContext: () => ({ supplier: 'Proveedor QA', currency: 'MXN' }), dossierMoney: value => String(value), shipmentTypeLabel: () => 'Parcial', notify: message => { throw Error(message); } });
+  const store = { settings: { defaultTaxRate: 16 }, requisitions, orderLines: lines, supplierOrders: [supplierOrder], supplierOrderLines: links, shipments: [remission] };
+  const context = vm.createContext({ core: require('../orders-core'), catalogSuppliers:()=>[], window: { BioCommercialMoney: money, BioFlowDocs: flow, jspdf: { jsPDF() {} } }, store, commercialOrders: () => [order, otherOrder], requestLines: requestId => lines.filter(line => line.requisitionId === requestId), supplierOrderStatusLabel: () => 'Confirmada', financialRequestLines: request => lines.filter(line => line.requisitionId === request.id), documentSupplyContext: () => ({ supplier: 'Proveedor QA', currency: 'MXN' }), dossierMoney: value => String(value), shipmentTypeLabel: () => 'Parcial', notify: message => { throw Error(message); } });
   vm.runInContext(orders.slice(orders.indexOf('  function quotationIdsForRequestLine('), orders.indexOf('  const nextRequisitionFolio', orders.indexOf('  function quotationIdsForRequestLine('))), context);
   context.downloadSupplierOrder(supplierOrder.id, true);
   context.downloadShipmentDocument(remission.id, true);

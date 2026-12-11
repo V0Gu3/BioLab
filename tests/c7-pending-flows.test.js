@@ -20,11 +20,11 @@ function receiptHarness(admin = true) {
   store.supplierOrders.push({ id: 'OCP-QA', status: 'confirmed' });
   store.supplierOrderLines.push({ id: 'LINK', supplierOrderId: 'OCP-QA', orderLineId: 'L1', quantity: 2 });
   const source = fs.readFileSync(require.resolve('../orders.js'), 'utf8'), start = source.indexOf('  async function applyProgress('), end = source.indexOf('  async function fingerprint(', start);
-  const notices = [], adjustments = []; let saved;
-  const context = vm.createContext({ core, store, actor: { name: 'QA' }, can: permission => permission !== 'admin' || admin, pastBusinessDate: value => Boolean(value && value < '2026-11-28'), notify: value => notices.push(value), window: { BioMediaStore: { store: async () => [{ id: 'MEDIA-QA', hash: 'hash-qa' }] } }, ensureInventoryProductForReceipt: () => ({ id: 1 }), inventoryMovementFolio: () => 'ENT-QA', saveStore: next => { saved = next; return true; }, applyCatalogStockAdjustments: changes => { adjustments.push(...changes); return true; }, returnToDossierAfterOperation() {} });
+  const notices = [], adjustments = []; let saved, dossierReturn;
+  const context = vm.createContext({ core, store, actor: { name: 'QA' }, can: permission => permission !== 'admin' || admin, canManageSupplierOrders:()=>true, pastBusinessDate: value => Boolean(value && value < '2026-11-28'), notify: value => notices.push(value), window: { BioMediaStore: { store: async () => [{ id: 'MEDIA-QA', hash: 'hash-qa' }] } }, ensureInventoryProductForReceipt: () => ({ id: 1 }), inventoryMovementFolio: () => 'ENT-QA', saveStore: next => { saved = next; return true; }, applyCatalogStockAdjustments: changes => { adjustments.push(...changes); return true; }, returnToDossierAfterOperation:(_requestId,options)=>{dossierReturn=options} });
   vm.runInContext(source.slice(start, end), context);
   const receive = (quantity, data = {}, override = false) => context.applyProgress('L1', 'receipt', quantity, '', 'QA-REM-C7-TEST', '', override, { qualityStatus: 'released', documentType: 'supplier_remission', evidenceFiles: [{ name: 'qa.pdf', type: 'application/pdf', size: 100 }], warehouseId: '2', ...data });
-  return { receive, notices, adjustments, saved: () => saved };
+  return { receive, notices, adjustments, saved: () => saved, dossierReturn:()=>dossierReturn };
 }
 
 test('recepción excedente: rechaza sin autorización y conserva las tres unidades autorizadas', async () => {
@@ -46,6 +46,7 @@ test('rechazo parcial conserva lote, caducidad y evidencia; sólo ingresa la uni
   assert.equal(receipt.evidence[0].id, 'MEDIA-QA');
   assert.equal(h.saved().inventoryMovements[0].quantity, 1); assert.equal(h.adjustments[0].delta, 1);
   assert.equal(receipt.shortage.resolution, 'other_supplier'); assert.equal(receipt.shortage.status, 'open');
+  assert.equal(typeof h.dossierReturn().afterRender,'function');
 });
 
 test('sustitución requiere autorización y queda pendiente de resolver, no crea un producto sustituto', async () => {

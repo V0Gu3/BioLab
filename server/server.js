@@ -8,8 +8,8 @@ const inventoryProof = require('../inventory-proof');
 const clientReadiness = require('../client-readiness');
 const ordersCore = require('../orders-core');
 const productIdentities = require('./product-identities');
-const { openDatabase, hasOperationalState, readState, readStateKeys, stateEgressDiagnostics, saveState, saveStates, importSnapshot, resetOperationalData, emptyTrainingState, listResource, listAudit, listQuotationHistory, createApproval, listApprovals, decideApproval, executiveDashboard, operationalAlerts, listClientQuotations, createInternalOrder, updateInternalOrder, activateInternalOrder, registerClientAdvance, STATE_KEYS } = require('./db');
-const { assess: assessQuotationConversion } = require('../quotation-conversion');
+const { openDatabase, hasOperationalState, readState, readStateKeys, stateEgressDiagnostics, saveState, saveStates, importSnapshot, resetOperationalData, emptyTrainingState, listResource, listAudit, listQuotationHistory, createApproval, listApprovals, decideApproval, executiveDashboard, operationalAlerts, listClientQuotations, createInternalOrder, updateInternalOrder, activateInternalOrder, cancelInternalOrder, registerClientAdvance, STATE_KEYS } = require('./db');
+const { assess: assessQuotationConversion, isExpired: quotationIsExpired, isSuperseded: quotationIsSuperseded, sameRevisionClient, validRenewal } = require('../quotation-conversion');
 const { currentUser, login, createSessionForUser, setupReady, setupAdministrator, setPassword, sessionCookie, clearSession, clearUserSessions, verifyUserPassword } = require('./auth');
 const { registrationOptions, verifyRegistration, authenticationOptions, verifyAuthentication, hasPasskey } = require('./passkeys');
 const { buildInternalOrdersReport, paginateReport } = require('./internal-orders-report');
@@ -173,10 +173,24 @@ function sameLockedBusinessData(before, after) {
 
 function enforceRequiredQuotationLock(currentState, nextQuotations) {
   const before = Array.isArray(currentState['nexo-sales-quotations']) ? currentState['nexo-sales-quotations'] : [], after = Array.isArray(nextQuotations) ? nextQuotations : [];
+  const existingIds = new Set(before.map(quotation => String(quotation.id)));
   const submitted = new Map(after.map(quotation => [String(quotation?.id || ''), quotation]));
+  for(const quotation of after.filter(item=>item?.revisionOf)){
+    const source=submitted.get(String(quotation.revisionOf));
+    if(!source||!existingIds.has(String(source.id))||String(source.status||'').toLowerCase()!=='superseded'||String(source.supersededBy||'')!==String(quotation.id))throw Object.assign(new Error(`La versión ${quotation.id} debe sustituir su cotización de origen en el mismo guardado.`),{status:409});
+  }
   for(const quotation of before){
     const proposed=submitted.get(String(quotation.id));
     if(!proposed)throw Object.assign(new Error(`No se puede eliminar la cotización ${quotation.id}. Conserva el historial y cancélala con justificación.`),{status:409});
+    if(quotationIsSuperseded(quotation)){
+      if(String(proposed.status||'').toLowerCase()!=='superseded'||String(proposed.supersededBy||'')!==String(quotation.supersededBy||''))throw Object.assign(new Error(`La cotización ${quotation.id} ya fue sustituida y no puede volver a quedar vigente.`),{status:409});
+    }else if(quotationIsSuperseded(proposed)){
+      const replacement=submitted.get(String(proposed.supersededBy||''));
+      if(String(proposed.status||'').toLowerCase()!=='superseded'||String(quotation.status||'').toLowerCase()==='cancelled'||quotation.locked||quotation.internalOrderId||quotation.commercialOrderId||!replacement||existingIds.has(String(replacement.id))||String(replacement.revisionOf||'')!==String(quotation.id)||!String(proposed.supersededReason||'').trim())throw Object.assign(new Error(`La sustitución de ${quotation.id} requiere una versión nueva vinculada y una justificación.`),{status:409});
+      if(!sameRevisionClient(quotation,replacement))throw Object.assign(new Error('La nueva versión debe conservar el mismo cliente.'),{status:409});
+      const renewal=replacement.revisionKind==='renewal';
+      if(renewal?!validRenewal(quotation,replacement):quotationIsExpired(quotation))throw Object.assign(new Error('La renovación requiere una cotización vencida y una nueva vigencia.'),{status:409});
+    }
     if(!quotation.locked&&String(quotation.status||'').toLowerCase()!=='required'){
       const history=quotation.statusHistory||[],nextHistory=proposed.statusHistory||[];
       if(history.some((entry,index)=>!nextHistory[index]||!sameLockedBusinessData({statusHistory:[entry]},{statusHistory:[nextHistory[index]]})))throw Object.assign(new Error(`No se puede eliminar ni modificar la bitácora de la cotización ${quotation.id}.`),{status:409});
@@ -669,6 +683,12 @@ async function createApp(options = {}) {
         const id = pathname.slice('/api/internal-orders/'.length, -'/activate'.length);
         const {updatedClient,...order}=await activateInternalOrder(db,id,await readJson(request),authenticated,workspace);
         return sendJson(response, 200, { ok: true, data:order, ...(updatedClient?{client:updatedClient}:{}) });
+      }
+      if (request.method === 'POST' && /^\/api\/internal-orders\/[^/]+\/cancel$/.test(pathname)) {
+        const currentState = await readPermissionState(db), workspace = requestedWorkspace(request);
+        if (!can(authenticated, currentState, 'client_order_manage')) return sendJson(response, 403, { ok: false, error: 'Tu perfil no tiene permiso para cancelar pedidos internos.' });
+        const id = pathname.slice('/api/internal-orders/'.length, -'/cancel'.length);
+        return sendJson(response, 200, { ok: true, data: await cancelInternalOrder(db, id, await readJson(request), authenticated, workspace) });
       }
       if (request.method === 'GET' && pathname === '/api/search/internal-orders') {
         const currentState = await readPermissionState(db);

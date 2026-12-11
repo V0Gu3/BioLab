@@ -6,7 +6,7 @@ const vm = require('node:vm');
 function loadAudit(seed, allowed = true, options = {}) {
   const values = new Map(Object.entries(seed).map(([key, value]) => [key, JSON.stringify(value)]));
   const window = { localStorage: { getItem: key => values.get(key) ?? null }, BioAccess: { can: permission => permission === 'audit' && allowed }, addEventListener() {},...options };
-  const context = { window, URL, URLSearchParams, Blob, console };
+  const context = { window, URL: options.urlApi || URL, URLSearchParams, Blob: options.blobClass || Blob, console };
   vm.runInNewContext(fs.readFileSync(require.resolve('../audit.js'), 'utf8'), context);
   return window.BioAudit;
 }
@@ -23,6 +23,54 @@ test('consolida documentos, movimientos, operación, divisas y accesos', () => {
   assert.deepEqual([...new Set(rows.map(row => row.category))].sort(), ['access', 'currency', 'document', 'movement', 'operation']);
   assert.equal(rows.some(row => row.id === 'OCP-1' && row.downloadKind === 'supplier_order'), true);
   assert.equal(rows.some(row => row.id === 'REM-1' && row.downloadKind === 'remision'), true);
+});
+
+test('C10-04: Auditoría muestra proveedor, anticipos, revisión y configuración con responsable y motivo',()=>{
+  const audit=loadAudit({
+    'nexo-movements':[{id:'MOV-PROV',type:'precio',title:'Proveedor registrado',reference:'PROV-10',detail:'PROV-10 · QA Proveedor C10 · Alta de proveedor',createdBy:'Administrador',createdAtISO:'2026-12-08T10:00:00Z'}],
+    'nexo-clients':[{id:'CLI-10',name:'Cliente QA',advances:[{id:'ANT-1',amount:2000,currency:'MXN',reason:'Depósito',applications:[{orderId:'PI-261208-0001',amount:2000,currency:'MXN',at:'2026-12-08T11:00:00Z',by:'Vendedor'}]},{id:'ANT-2',amount:50,currency:'USD',reason:'Saldo a favor',applications:[]}],auditHistory:[{title:'Anticipo registrado',advanceId:'ANT-1',at:'2026-12-08T11:00:00Z',by:'Vendedor',reason:'Depósito',orderId:'PI-261208-0001',applied:2000},{title:'Anticipo registrado',advanceId:'ANT-2',at:'2026-12-08T11:30:00Z',by:'Vendedor',reason:'Saldo a favor'}]}],
+    'nexo-sales-quotations':[{id:'COT-261208-0001',editHistory:[{at:'2026-12-08T12:00:00Z',by:'Administrador',reason:'Actualizar partidas',newQuotationId:'COT-261208-0002'}]}],
+    'nexo-quotation-terms-v1':{audit:[{version:2,at:'2026-12-08T13:00:00Z',by:'Administrador',reason:'Actualizar condiciones comerciales'}]}
+  });
+  const rows=audit.collect();
+  assert.equal(rows.find(row=>row.id==='MOV-PROV').reference,'PROV-10');
+  assert.equal(rows.find(row=>row.id==='MOV-PROV').user,'Administrador');
+  assert.match(rows.find(row=>row.id==='advance:ANT-1').detail,/2,000\.00|2000/);
+  assert.equal(rows.find(row=>row.id==='advance:ANT-1').reference,'PI-261208-0001');
+  assert.equal(rows.find(row=>row.id==='advance:ANT-2').user,'Vendedor');
+  assert.match(rows.find(row=>row.id==='quotation-revision:COT-261208-0001:0').detail,/Actualizar partidas/);
+  assert.equal(rows.find(row=>row.id==='quotation-terms:2').user,'Administrador');
+});
+
+test('C10-04: los anticipos registrados aparecen en Auditoría y el aplicado aparece en el expediente', () => {
+  const advances = require('../client-advances');
+  const order = { id: 'PI-261208-0001', status: 'active', currency: 'MXN', total: 3000 };
+  const register = (client, target, id, amount, currency) => advances.register(client, target, {
+    amount, currency, reason: 'Depósito confirmado', receivedAtISO: '2026-12-08', expiresAtISO: '2027-01-08'
+  }, 'Administrador', '2026-12-08T17:00:00Z', id);
+  const applied = register({ id: 'CLI-10', name: 'Cliente QA' }, order, 'ANT-MXN-2000', 2000, 'MXN');
+  const usd = register(applied.client, null, 'ANT-USD-50', 50, 'USD');
+  const mxn = register(usd.client, null, 'ANT-MXN-10', 10, 'MXN');
+  const rows = loadAudit({
+    'nexo-clients': [mxn.client],
+    'nexo-suppliers': [{ id: 'PRV-004', name: 'QA Proveedor C10', createdAtISO: '2026-12-08T16:00:00Z', createdBy: 'Administrador' }],
+    'nexo-sales-quotations': [{ id: 'COT-261208-0001', editHistory: [{ at: '2026-12-08T18:00:00Z', by: 'Administrador', reason: 'Ajuste de partida' }] }]
+  }).collect();
+  const registered = rows.filter(row => row.title === 'Anticipo registrado');
+  assert.equal(registered.length, 3);
+  assert.equal(rows.filter(row => row.title === 'Anticipo aplicado al pedido').length, 0);
+  assert.match(registered.find(row => row.reference === order.id).detail, /MXN\s*2,000\.00.*Depósito confirmado/);
+  assert.match(registered.find(row => row.id === 'advance:ANT-USD-50').detail, /USD\s*50\.00/);
+  assert.match(registered.find(row => row.id === 'advance:ANT-MXN-10').detail, /MXN\s*10\.00/);
+  assert.equal(rows.find(row => row.title === 'Proveedor registrado').reference, 'PRV-004');
+  assert.match(rows.find(row => row.title === 'Edición justificada de cotización').detail, /Ajuste de partida/);
+
+  const source = fs.readFileSync(require.resolve('../orders.js'), 'utf8');
+  const start = source.indexOf('  function dossierAdvanceMarkup(order)'), end = source.indexOf('  function renderOrderDetail(', start);
+  const context = { window: { BioClientAdvances: advances }, escapeHtml: String, dossierDate: String, dossierMoney: String, order: applied.order };
+  const html = vm.runInNewContext(`${source.slice(start, end)}\ndossierAdvanceMarkup(order)`, context);
+  assert.match(html, /ANT-MXN-2000.*Administrador.*MXN · 2000.*Pendiente 1000/);
+  assert.match(source, /summary: [^\n]*\$\{advanceMarkup\}/);
 });
 
 test('la API conserva la comprobación del permiso de auditoría', () => {
@@ -63,9 +111,24 @@ test('C8-04: la vista consulta la identidad autenticada y conserva bajas sin doc
   assert.equal(requests.length,0);location.hash='#auditoria';await audit.refreshQuotationHistory();
   assert.equal(requests.length,1);assert.equal(requests[0].options.headers['X-Bio-Workspace'],'training');
   const rows=audit.collect(),cancelled=rows.filter(row=>row.title==='Cotización cancelada');
-  assert.equal(cancelled.length,1);assert.equal(cancelled[0].user,'Usuario autenticado · QA1');assert.equal(cancelled[0].detail,'Motivo verificado');
-  assert.ok(rows.some(row=>row.reference==='COT-BORRADA'&&row.user==='Desarrollo · DEV1'));
+  assert.equal(cancelled.length,1);assert.equal(cancelled[0].user,'Usuario autenticado');assert.equal(cancelled[0].detail,'Motivo verificado');
+  assert.ok(rows.some(row=>row.reference==='COT-BORRADA'&&row.user==='Desarrollo'));
   assert.ok(!rows.some(row=>row.reference==='COT-OPERATIVO'));
+});
+
+test('Auditoría resuelve el responsable por nombre con el directorio local y oculta los IDs sin coincidencia',()=>{
+  const audit=loadAudit({
+    'nexo-access-v1':{users:[{id:'USR-003',name:'Usuario Vendedor'}]},
+    'nexo-order-operations-v1':{auditLog:[
+      {id:'AUD-1',action:'Recepción',actorId:'USR-003'},
+      {id:'AUD-2',action:'Entrega',actorId:'USR-099'},
+      {id:'AUD-3',action:'Seguimiento',user:'Nombre histórico',actorId:'USR-003'}
+    ]}
+  });
+  const rows=new Map(audit.collect().map(row=>[row.id,row.user]));
+  assert.equal(rows.get('AUD-1'),'Usuario Vendedor');
+  assert.equal(rows.get('AUD-2'),'Responsable no registrado');
+  assert.equal(rows.get('AUD-3'),'Nombre histórico');
 });
 
 test('separa cambios de catálogo de movimientos físicos y evita duplicados por folio',()=>{
@@ -74,6 +137,30 @@ test('separa cambios de catálogo de movimientos físicos y evita duplicados por
   assert.equal(rows.filter(row=>row.category==='movement').length,1);
   assert.equal(rows.find(row=>row.id==='EDIT-1').category,'operation');
   assert.equal(rows.find(row=>row.id==='EDIT-1').user,'Andrés Torres');
+});
+
+test('Auditoría muestra las ediciones y los descartes en Operación con su referencia comercial',()=>{
+  const fields=new Map(),document={querySelector(selector){if(!fields.has(selector))fields.set(selector,{value:'',textContent:'',innerHTML:'',hidden:false,addEventListener(){},closest(){return null}});return fields.get(selector)},querySelectorAll(){return[]}};
+  const events=[
+    ['Cliente editado','Clientes','C-00006'],
+    ['Proveedor editado','Proveedores','PRV-004'],
+    ['Producto editado','Catálogo de productos','1662404'],
+    ['Borrador de cotización descartado','Cotizaciones','COT-261208-0002']
+  ];
+  const audit=loadAudit({'nexo-movements':[
+    ...events.map(([title,,reference],index)=>({id:`MOV-EDIT-${index}`,type:'precio',title,detail:`${reference} · Motivo de prueba`})),
+    {id:'MOV-TRASPASO',type:'traspaso',title:'Traspaso físico'}
+  ]},true,{document});
+  assert.deepEqual(Array.from(audit.collect().filter(row=>row.category==='operation'),row=>[row.title,row.origin,row.reference]),events);
+  const list=fields.get('#auditList'),filter=fields.get('#auditCategory');
+  filter.value='operation';
+  audit.render(true);
+  assert.doesNotMatch(list.innerHTML.replace(/<[^>]*>/g,''),/MOV-EDIT|Traspaso físico/);
+  assert.match(list.innerHTML,/COT-261208-0002/);
+  filter.value='movement';
+  audit.render(true);
+  assert.match(list.innerHTML,/MOV-TRASPASO/);
+  assert.doesNotMatch(list.innerHTML,/Cliente editado|Producto editado|descartado/);
 });
 
 test('la vista de auditoría pagina los registros filtrados sin limitar la exportación', () => {
@@ -86,6 +173,24 @@ test('la vista de auditoría pagina los registros filtrados sin limitar la expor
   assert.match(html, /id="auditPagination"/);
   assert.match(html, /id="auditPrevious"/);
   assert.match(html, /id="auditNext"/);
+});
+
+test('el CSV usa la misma hora de Ciudad de México que la pantalla', () => {
+  let csv = '', download = '';
+  const fields = new Map(), document = {
+    querySelector(selector) { if (!fields.has(selector)) fields.set(selector, { value: '', textContent: '', innerHTML: '', hidden: false, addEventListener() {}, closest() { return null; } }); return fields.get(selector); },
+    querySelectorAll() { return []; },
+    createElement() { return { click() { download = this.download; } }; }
+  };
+  class CsvBlob { constructor(parts) { csv = parts.join(''); } }
+  const urlApi = { createObjectURL() { return 'blob:qa'; }, revokeObjectURL() {} };
+  const audit = loadAudit({ 'nexo-movements': [{ id: 'MOV-QA', type: 'entrada', title: 'Entrada de almacén', at: '2026-12-08T16:29:00Z' }] }, true, { document, urlApi, blobClass: CsvBlob, lucide: { createIcons() {} } });
+  audit.exportCsv();
+  assert.match(fields.get('#auditList').innerHTML, /10:29:00/);
+  assert.match(csv, /Fecha \(Ciudad de México\)/);
+  assert.match(csv, /8\/12\/2026 10:29:00/);
+  assert.doesNotMatch(csv, /16:29:00/);
+  assert.match(download, /^auditoria-probiolab-\d{4}-\d{2}-\d{2}\.csv$/);
 });
 
 test('la paginación limita a 25 registros y ajusta páginas fuera de rango', () => {
@@ -109,6 +214,23 @@ test('C9-08: Auditoría muestra referencias comerciales y traduce el cambio de s
   assert.match(html,/Cambio de usuario de sesión/);assert.match(html,/COT-QA-08/);
   assert.match(html,/FACT-QA-08/);assert.match(html,/REM-QA-08/);assert.match(html,/Entrega parcial/);assert.match(html,/Consulta de fuentes cambiarias/);
   assert.doesNotMatch(html.replace(/<[^>]*>/g,''),/quotation-cancelled:|RECEIPT-1796251431178|DELIVERY-1796163953032|ACL-1796358429595|FXA-1796388094832-ik8k|session_user_changed|Remisión de entrega partial/);
+});
+
+test('C10-07: Auditoría muestra el pedido, la remisión y la hora de la OC',()=>{
+  const fields=new Map(),document={querySelector(selector){if(!fields.has(selector))fields.set(selector,{value:'',textContent:'',innerHTML:'',hidden:false,addEventListener(){},closest(){return null}});return fields.get(selector)},querySelectorAll(){return[]}};
+  const orderId='PI-261208-0001',lineId='LIN-PI-261208-0001-001',sourceId='DELIVERY-1796746479970',folio='REM-QA-07';
+  const audit=loadAudit({'nexo-order-operations-v1':{
+    auditLog:[{id:`AUD-1796746479970-${lineId}`,action:'Operación registrada',entityId:lineId,at:'2026-12-08T16:00:00Z'}],
+    orderLines:[{id:lineId,requisitionId:orderId}],
+    shipments:[{id:sourceId,folio,deliveredAt:'2026-12-08T16:00:00Z'}],
+    inventoryMovements:[{id:'SAL-261208-0001',type:'exit',sourceDocumentId:sourceId,at:'2026-12-08T16:00:00Z'}],
+    supplierOrders:[{id:'OCP-QA-07',supplierName:'Proveedor QA',createdAt:'2026-12-08',createdAtTimestamp:'2026-12-08T15:59:13Z'}]
+  }},true,{document,BioDeliveryPresentation:require('../delivery-presentation'),BioFlowDocs:require('../flow-documents')});
+  assert.equal(audit.collect().find(row=>row.id==='OCP-QA-07').at,'2026-12-08T15:59:13Z');
+  const visible=fields.get('#auditList').innerHTML.replace(/<[^>]*>/g,'');
+  assert.match(visible,/PI-261208-0001/);
+  assert.match(visible,/REM-QA-07/);
+  assert.doesNotMatch(visible,/AUD-|LIN-|DELIVERY-|SAL-261208-0001|Sin hora/);
 });
 
 test('C9-08: la baja permanente muestra el folio sin su identificador técnico',async()=>{

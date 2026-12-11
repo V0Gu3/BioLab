@@ -130,8 +130,15 @@
     header(false);
     doc.setFillColor(247, 249, 252); doc.roundedRect(16, y - 4, 178, 29, 3, 3, 'F');
     field('Folio', data.id, 21, 48); field('Fecha', documentDate(data.date), 75, 36); field('Estado', data.status, 117, 32); field('Moneda', data.currency === 'MULTI' ? 'Multimoneda (totales separados)' : data.currency, 155, 34); y += 38;
-    doc.setFillColor(250, 251, 253); doc.setDrawColor(226, 230, 237); doc.roundedRect(16, y - 4, 178, 34, 3, 3, 'FD');
-    if (kind === 'remision') {
+    doc.setFillColor(250, 251, 253); doc.setDrawColor(226, 230, 237); doc.roundedRect(16, y - 4, 178, kind === 'supplier_order' ? 51 : 34, 3, 3, 'FD');
+    if (kind === 'supplier_order') {
+      field('Proveedor', data.supplier || '-', 21, 78);
+      field('Pedido vinculado', data.client || '-', 105, 83);
+      y += 15;
+      field('Contacto', data.supplierContact || '-', 21, 63);
+      field('Teléfono', data.supplierPhone || '-', 91, 40);
+      field('Correo', data.supplierEmail || '-', 137, 51);
+    } else if (kind === 'remision') {
       field('Cliente / destino', data.client || '-', 21, 54);
       field('Recibió', data.recipient || data.receivedBy || 'No registrado', 81, 48);
       field('Proveedor de origen', data.supplier || data.originSupplier || '-', 135, 54);
@@ -143,7 +150,7 @@
       field('Cliente / destino', data.client || data.warehouse || '-', 21, 77);
       field('Proveedor de origen', data.supplier || data.originSupplier || '-', 105, 80);
     }
-    doc.setTextColor(104, 114, 130); doc.setFont('helvetica', 'normal'); doc.setFontSize(7); doc.text(doc.splitTextToSize(clean([data.reference, data.related].filter(Boolean).join(' - ') || subtitle), 166), 21, y + 21); y += 43;
+    doc.setTextColor(104, 114, 130); doc.setFont('helvetica', 'normal'); doc.setFontSize(7); doc.text(doc.splitTextToSize(clean([data.reference, data.related].filter(Boolean).join(' - ') || subtitle), 166), 21, y + 21); y += kind === 'supplier_order' ? 45 : 43;
     const tableHeader = () => {
       doc.setFillColor(49, 87, 164); doc.roundedRect(16, y - 5, 178, 10, 2, 2, 'F');
       doc.setTextColor(255, 255, 255); doc.setFont('helvetica', 'bold'); doc.setFontSize(6.5);
@@ -250,13 +257,24 @@
     root.document.addEventListener('close', event => { if (event.target?.id !== 'documentPreviewDialog') return; const dialog = event.target, frame = root.document.querySelector('#documentPreviewFrame'); root.document.querySelector('#documentPreviewPages')?.remove(); if (frame) { frame.removeAttribute('src'); frame.hidden = false; } if (dialog.dataset.objectUrl) URL.revokeObjectURL(dialog.dataset.objectUrl); delete dialog.dataset.objectUrl; }, true);
   }
 
+  function inventoryMovementReference(movement, operations) {
+    const sourceId = String(movement.sourceDocumentId || '');
+    const receipt = (operations.receipts || []).find(item => String(item.id) === sourceId);
+    if (receipt) return root.BioReceiptPresentation?.folioLabel(receipt) || 'Recepción sin folio comercial';
+    const shipment = (operations.shipments || []).find(item => String(item.id) === sourceId);
+    if (shipment) return root.BioDeliveryPresentation?.folioLabel(shipment) || 'Remisión sin folio comercial';
+    const supplierOrder = (operations.supplierOrders || []).find(item => String(item.id) === sourceId);
+    if (supplierOrder) return supplierOrder.id;
+    return movement.requisitionId || 'Documento sin folio comercial';
+  }
+
   function movementDocument(item) {
     const kind=({entrada:'inventory_entry',salida:'inventory_exit',traspaso:'inventory_transfer',merma:'inventory_waste'})[item.type]||'audit';
     const quantity=item.quantity!=null?Math.abs(number(item.quantity)):Math.abs(Number(String(item.qty||'').replace(/[^0-9.-]/g,'')))||0;
     const warehouse=id=>`Almacén ${String(id||'').padStart(2,'0')}`,origin=item.warehouseId||item.fromWarehouseId,destination=item.toWarehouseId;
     const location=item.type==='traspaso'?`Origen: ${origin?warehouse(origin):'sin registrar'} · Destino: ${destination?warehouse(destination):'sin registrar'}`:origin?warehouse(origin):'Inventario PROBIOLAB';
     const evidence=item.evidence||[],unitCost=item.unitCost??item.purchaseCost??null;
-    return {kind,payload:{id:item.id,date:item.createdAt,status:'Registrado',warehouse:location,supplier:item.supplierName,currency:item.currency||'MXN',reference:item.reference||item.purchaseOrderId||item.detail,related:item.quotationNumber,items:[{catalog:item.sku||item.productNumber||item.productId||'Movimiento',description:item.detail||item.title,supplier:item.supplierName,quantity,unitCost,costCurrency:item.currency||'MXN',total:item.amount??(unitCost==null?null:quantity*Number(unitCost))}],notes:`${item.reason||item.note||'Movimiento registrado con trazabilidad operativa.'}${evidence.length?` Evidencias: ${evidence.length}; huellas SHA-256: ${evidence.map(file=>String(file.hash||'').slice(0,16)).filter(Boolean).join(', ')}.`:''}`,auditId:item.id}};
+    return {kind,payload:{id:item.id,date:item.createdAt,status:'Registrado',warehouse:location,supplier:item.supplierName,currency:item.currency||'MXN',reference:item.reference||item.purchaseOrderId||item.detail,related:item.quotationNumber,items:[{catalog:item.productNumber||item.sku||'Número no registrado',description:item.detail||item.title,supplier:item.supplierName,quantity,unitCost,costCurrency:item.currency||'MXN',total:item.amount??(unitCost==null?null:quantity*Number(unitCost))}],notes:`${item.reason||item.note||'Movimiento registrado con trazabilidad operativa.'}${evidence.length?` Evidencias: ${evidence.length}; huellas SHA-256: ${evidence.map(file=>String(file.hash||'').slice(0,16)).filter(Boolean).join(', ')}.`:''}`,auditId:item.id}};
   }
-  return { TYPES, create, download, preview, previewBlob, present, filename, drawHeader, loadBrandLogo, DOCUMENT_STYLE, monetaryProfile, moneyWithCode, documentDate, movementDocument };
+  return { TYPES, create, download, preview, previewBlob, present, filename, drawHeader, loadBrandLogo, DOCUMENT_STYLE, monetaryProfile, moneyWithCode, documentDate, inventoryMovementReference, movementDocument };
 });

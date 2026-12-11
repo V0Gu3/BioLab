@@ -458,6 +458,12 @@
     return { store, importRecord };
   }
 
+  function receiptShortageQuantity({ supplierOrderId, link, receipts, line }) {
+    if (!link || !line) return 0;
+    const uncovered = Math.max(0, numberValue(line.quantityRequested) - numberValue(line.quantityCancelled) - numberValue(line.quantityReceived) - numberValue(line.reservedQuantity));
+    return Math.min(supplierOrderLinePending({ supplierOrderId, link, receipts }), uncovered);
+  }
+
   function resolveReceiptShortage(store, options = {}) {
     const { receiptId, lineId, mode, reason, actor, at, supplier, proof, newSupplierOrderId, replacementOrderId, replacementLineId, commercialOrders = [] } = options;
     if (!cleanText(reason) || !cleanText(actor) || !at) throw new Error('Registra el motivo y el responsable de la resolución.');
@@ -466,8 +472,8 @@
     if ((receipt.shortage.actions || []).some(action => action.lineId === lineId)) throw new Error('Este faltante ya tiene una resolución registrada.');
     const sourceOrder = next.supplierOrders.find(row => row.id === receipt.supplierOrderId), sourceLink = next.supplierOrderLines.find(row => row.supplierOrderId === sourceOrder?.id && row.orderLineId === lineId);
     if (!sourceLink) throw new Error('No se encontró la asignación de compra del faltante.');
-    const quantity = Math.min(supplierOrderLinePending({supplierOrderId: sourceOrder?.id, link: sourceLink, receipts: next.receipts}), Math.max(0, numberValue(line.quantityRequested) - numberValue(line.quantityCancelled) - numberValue(line.quantityReceived) - numberValue(line.reservedQuantity)));
-    if (!sourceLink || quantity <= 0) throw new Error('La partida ya no tiene un saldo pendiente que resolver.');
+    const quantity = receiptShortageQuantity({ supplierOrderId: sourceOrder.id, link: sourceLink, receipts: next.receipts, line });
+    if (quantity <= 0) throw new Error('La partida ya no tiene un saldo pendiente que resolver.');
     const before = { line: {...line}, link: {...sourceLink}, shortage: JSON.parse(JSON.stringify(receipt.shortage)) };
     const action = { lineId, mode, quantity, reason: cleanText(reason), user: actor, at };
     if (mode === 'other_supplier') {
@@ -530,10 +536,23 @@
     }
   }
 
+  function supplierOrderPdfFinancials(links, orderLines, defaultTaxRate = 16) {
+    const byId = new Map((orderLines || []).map(line => [String(line.id), line]));
+    const items = (links || []).map(link => {
+      const line = byId.get(String(link.orderLineId));
+      const quantity = numberValue(link.quantity), unitPrice = numberValue(link.unitPrice);
+      const subtotalCents = Math.round((quantity * unitPrice + Number.EPSILON) * 100);
+      const rate = numberValue(link.taxRate ?? line?.taxRate ?? defaultTaxRate);
+      const taxCents = Math.round(subtotalCents * rate / 100);
+      return { subtotal: subtotalCents / 100, taxRate: rate, taxAmount: taxCents / 100, total: (subtotalCents + taxCents) / 100 };
+    });
+    return { items, subtotal: Math.round(items.reduce((sum, item) => sum + item.subtotal * 100, 0)) / 100, taxAmount: Math.round(items.reduce((sum, item) => sum + item.taxAmount * 100, 0)) / 100, total: Math.round(items.reduce((sum, item) => sum + item.total * 100, 0)) / 100 };
+  }
+
   return {
     ORDER_STATUSES, STATUS_LABELS, ROLE_PERMISSIONS, hasPermission, DEFAULT_MAPPING, normalizeText, cleanText, numberValue,
-    hashString, excelDateToISO, parseSupplierAmount, classifyBilling, calculateLineTotals,
+    hashString, excelDateToISO, parseSupplierAmount, classifyBilling, calculateLineTotals, supplierOrderPdfFinancials,
     validateProgress, validateSupplierPurchaseGate, planMixedFulfillment, planWarehouseFulfillment, reconcileWarehouseReservations, reconcileSupplierPurchase, supplierOrderLinePending, effectiveLineSupply, groupSupplierPurchaseLines, deriveLineStatus, deriveRequisitionStatus, simulateImport,
-    createEmptyStore, materializeImport, resolveReceiptShortage, refreshResolvedShortages,
+    createEmptyStore, materializeImport, receiptShortageQuantity, resolveReceiptShortage, refreshResolvedShortages,
   };
 });

@@ -37,16 +37,33 @@ function buildInternalOrdersReport(state = {}, user, filters = {}) {
   const from = dateKey(filters.from), to = dateKey(filters.to), month = text(filters.month), year = text(filters.year);
   const matches = (value, search = query) => key(value).includes(key(search));
 
-  const records = requisitions.filter(request => request?.source === 'quotation_client_order' || request?.type === 'customer_order').map(request => {
+  const customerRequests = requisitions.filter(request => request?.source === 'quotation_client_order' || request?.type === 'customer_order');
+  const representedOrders = new Set(customerRequests.map(request => String(request.clientOrderId || request.id)));
+  const draftRequests = clientOrders.filter(order => order.id && order.status === 'draft' && !representedOrders.has(String(order.id))).map(order => ({
+    id: order.id,
+    clientOrderId: order.id,
+    requestDate: order.createdAtISO?.includes('T') ? deliveryPresentation.day(order.createdAtISO) : dateKey(order.createdAtISO || order.createdAt),
+    status: 'draft',
+    draft: true
+  }));
+  const records = [...customerRequests, ...draftRequests].map(request => {
     const clientOrder = clientById.get(String(request.clientOrderId || request.id)) || {};
     const client = clients.find(item => String(item.id) === String(clientOrder.clientId || request.clientId)) || clients.find(item => key(item.name) === key(request.customerName || clientOrder.client));
-    const requestLines = lines.filter(line => String(line.requisitionId) === String(request.id));
+    const requestLines = request.draft ? (clientOrder.items || []).map((item, index) => ({
+      id: item.orderLineId || `LIN-${request.id}-${String(index + 1).padStart(3, '0')}`,
+      productId: item.productId,
+      catalog: item.number || item.sku,
+      description: item.name || item.description,
+      unit: item.unit,
+      currency: item.currency,
+      quantityRequested: item.quantity
+    })) : lines.filter(line => String(line.requisitionId) === String(request.id));
     const savedTotals = Array.isArray(clientOrder.totalsByCurrency) ? clientOrder.totalsByCurrency.filter(entry => entry?.currency) : [], lineCurrencies = [...new Set(requestLines.map(line => text(line.currency)).filter(Boolean))], reportCurrency = clientOrder.currency || (savedTotals.length === 1 ? savedTotals[0].currency : lineCurrencies.length === 1 ? lineCurrencies[0] : lineCurrencies.length > 1 ? 'MULTI' : 'MXN'), reportAmount = clientOrder.total != null && reportCurrency !== 'MULTI' ? n(clientOrder.total) : savedTotals.length === 1 ? n(savedTotals[0].total) : reportCurrency !== 'MULTI' ? requestLines.reduce((sum, line) => sum + n(line.total), 0) : 0;
     const financialTotals = savedTotals.length ? savedTotals.map(entry => ({ currency: String(entry.currency).toUpperCase(), subtotal: round(entry.subtotal), discountTotal: round(entry.discountTotal), taxable: round(entry.taxable == null ? n(entry.subtotal) - n(entry.discountTotal) : entry.taxable), taxAmount: round(entry.taxAmount), total: round(entry.total) })) : [{ currency: reportCurrency === 'MULTI' ? 'MXN' : reportCurrency, subtotal: round(clientOrder.subtotal ?? requestLines.reduce((sum, line) => sum + n(line.subtotal), 0)), discountTotal: round(clientOrder.discountTotal), taxable: round((clientOrder.subtotal ?? requestLines.reduce((sum, line) => sum + n(line.subtotal), 0)) - n(clientOrder.discountTotal)), taxAmount: round(clientOrder.taxAmount ?? requestLines.reduce((sum, line) => sum + n(line.taxAmount), 0)), total: round(reportAmount) }];
     const lineIds = new Set(requestLines.map(line => String(line.id)));
-    const relatedSupplierLines = supplierLines.filter(link => { const order = supplierById.get(String(link.supplierOrderId)); return lineIds.has(String(link.orderLineId)) && order && !cancelled(order) && order.status !== 'draft' && (order.locked || order.confirmedAt || ['confirmed', 'partially_received', 'received', 'purchased'].includes(order.status)); });
+    const relatedSupplierLines = supplierLines.filter(link => { const order = supplierById.get(String(link.supplierOrderId)); return lineIds.has(String(link.orderLineId)) && order && !cancelled(order) && (order.shortageReceiptId || order.status !== 'draft' && (order.locked || order.confirmedAt || ['confirmed', 'partially_received', 'received', 'purchased'].includes(order.status))); });
     const purchasedByLine = new Map();
-    relatedSupplierLines.forEach(link => purchasedByLine.set(String(link.orderLineId), (purchasedByLine.get(String(link.orderLineId)) || 0) + Math.max(0, n(link.quantity) - n(link.quantityCancelled))));
+    relatedSupplierLines.filter(link => supplierById.get(String(link.supplierOrderId))?.status !== 'draft').forEach(link => purchasedByLine.set(String(link.orderLineId), (purchasedByLine.get(String(link.orderLineId)) || 0) + Math.max(0, n(link.quantity) - n(link.quantityCancelled))));
     const relatedShipments = shipments.filter(shipment => String(shipment.requisitionId) === String(request.id) && !cancelled(shipment));
     const deliveredByLine = new Map();
     relatedShipments.forEach(shipment => (shipment.items || []).forEach(item => {
@@ -71,7 +88,7 @@ function buildInternalOrdersReport(state = {}, user, filters = {}) {
     const requested = products.reduce((total, product) => total + product.requested, 0), delivered = products.reduce((total, product) => total + product.delivered, 0);
     const delivery = deliveryStatus(requested, delivered, cancelled(request));
     const originIds = money.orderQuotationIds(clientOrder);
-    return { id: request.id, date: request.requestDate || dateKey(request.createdAt), quotationId: request.quotationId || clientOrder.quotationId || '', quotationIds: originIds.length ? originIds : [request.quotationId].filter(Boolean), clientOrderId: request.clientOrderId || clientOrder.id || '', clientNumber: client?.internalNumber || client?.number || '', client: request.customerName || clientOrder.client || client?.name || 'Sin cliente', seller: clientReadiness.identity(clientOrder, clients, state['nexo-access-v1']?.users || []).label, createdBy: clientOrder.createdBy || request.responsible || '', amount: reportAmount, currency: reportCurrency, financialTotals, paymentTotals:clientAdvances.summary({...clientOrder,totalsByCurrency:financialTotals}), amountLabel: reportCurrency === 'MULTI' ? 'Totales por divisa' : 'Total con IVA', status: request.status || 'draft', deliveryStatus: delivery, requested, delivered, pending: Math.max(0, requested - delivered), overDelivery: Math.max(0, delivered - requested), products, purchaseOrders, remissions, owner: clientOrder };
+    return { id: request.id, date: request.requestDate || dateKey(request.createdAt), quotationId: request.quotationId || clientOrder.quotationId || '', quotationIds: originIds.length ? originIds : [request.quotationId].filter(Boolean), clientOrderId: request.clientOrderId || clientOrder.id || '', clientNumber: client?.internalNumber || client?.number || clientOrder.clientNumber || '', client: request.customerName || clientOrder.client || client?.name || 'Sin cliente', seller: clientReadiness.identity(clientOrder, clients, state['nexo-access-v1']?.users || []).label, createdBy: clientOrder.createdBy || request.responsible || '', amount: reportAmount, currency: reportCurrency, financialTotals, paymentTotals:clientAdvances.summary({...clientOrder,totalsByCurrency:financialTotals}), amountLabel: reportCurrency === 'MULTI' ? 'Totales por divisa' : 'Total con IVA', status: request.status || 'draft', deliveryStatus: delivery, requested, delivered, pending: Math.max(0, requested - delivered), overDelivery: Math.max(0, delivered - requested), products, purchaseOrders, remissions, owner: clientOrder };
   }).filter(record => ownsRecord(record.owner, user));
 
   const filtered = records.filter(record => {
@@ -89,7 +106,7 @@ function buildInternalOrdersReport(state = {}, user, filters = {}) {
     if (filters.supplierOrder && !record.purchaseOrders.some(order => matches(order.id, filters.supplierOrder))) return false;
     return !query || [record.id, ...record.quotationIds, record.clientNumber, record.client, record.seller, ...record.purchaseOrders.map(order => order.id), ...record.products.flatMap(product => [product.sku, product.product])].some(value => matches(value));
   }).sort((a, b) => String(b.date).localeCompare(String(a.date)) || String(b.id).localeCompare(String(a.id)));
-  const summary = { total: filtered.length, inProgress: filtered.filter(record => !['closed', 'cancelled', 'delivered', 'invoiced'].includes(record.status)).length, partial: filtered.filter(record => record.deliveryStatus === 'partial').length, complete: filtered.filter(record => record.deliveryStatus === 'complete').length, none: filtered.filter(record => record.deliveryStatus === 'none').length };
+  const summary = { total: filtered.length, inProgress: filtered.filter(record => !['draft', 'closed', 'cancelled', 'delivered', 'invoiced'].includes(record.status)).length, partial: filtered.filter(record => record.deliveryStatus === 'partial').length, complete: filtered.filter(record => record.deliveryStatus === 'complete').length, none: filtered.filter(record => record.deliveryStatus === 'none').length };
   return { records: filtered, summary };
 }
 

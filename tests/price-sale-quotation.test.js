@@ -105,10 +105,7 @@ test('la conversión de la cotización fija el precio unitario a dos decimales',
 test('los importes de cotización se redondean de forma consistente en cada partida y total', () => {
   assert.match(app, /function roundQuotationMoney\(value\)/);
   assert.match(app, /function quotationLineAmounts\(item\)/);
-  assert.match(app, /const subtotal=roundQuotationMoney/);
-  assert.match(app, /discountTotal=roundQuotationMoney/);
-  assert.match(app, /taxAmount=roundQuotationMoney\(taxable\*taxRate\/100\)/);
-  assert.match(app, /total:roundQuotationMoney\(taxable\+taxAmount\)/);
+  assert.match(app, /totalsByCurrency:byCurrency\}=window\.BioCommercialMoney\.snapshot/);
   assert.match(app, /quotationLineAmounts\(item\)\.total/);
   assert.match(app, /toLocaleString\('en-US',\{minimumFractionDigits:2,maximumFractionDigits:2\}\)/);
   assert.match(app, /parseQuotationNumericInput=value=>Number\(String\(value\?\?''\)\.replace\(\/,\/g,''\)\)\|\|0/);

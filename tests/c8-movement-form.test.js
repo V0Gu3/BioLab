@@ -4,7 +4,7 @@ const movement={id:'MOV-01583588-BL5',type:'traspaso',quantity:1,qty:'1 uds.',wa
 test('C8-13: vista previa y descarga identifican el traspaso, referencia y almacenes sin cambiar el registro',()=>{
  const before=JSON.stringify(movement),calls=[],root={jspdf:{jsPDF},BioFlowDocs:{...docs,preview:(kind,payload)=>calls.push({kind,payload}),download:(kind,payload)=>calls.push({kind,payload})}},source=fs.readFileSync(require.resolve('../document-preview.js'),'utf8');
  const c=vm.createContext({root});vm.runInContext(source.slice(source.indexOf('  function previewMovement('),source.indexOf('  function previewPurchaseOrder(')),c);c.previewMovement(movement);
- const d=vm.createContext({window:root,movementMeta:record=>record});vm.runInContext(app.slice(app.indexOf('function downloadMovementRecord('),app.indexOf('function downloadPurchaseOrderRecord(')),d);d.downloadMovementRecord(movement);
+ const d=vm.createContext({window:root,products:[],movementMeta:record=>record});vm.runInContext(app.slice(app.indexOf('function downloadMovementRecord('),app.indexOf('function downloadPurchaseOrderRecord(')),d);d.downloadMovementRecord(movement);
  assert.deepEqual(calls[0],calls[1]);assert.equal(calls[0].kind,'inventory_transfer');assert.equal(calls[0].payload.reference,'QA-TRA-C8-001');assert.match(calls[0].payload.warehouse,/Origen: Almacén 02.*Destino: Almacén 01/);
  const pdf=docs.create(calls[0].kind,calls[0].payload,jsPDF),text=pdf.output();assert.match(text,/TRASPASO ENTRE ALMACENES/);assert.match(text,/QA-TRA-C8-001/);assert.equal(JSON.stringify(movement),before);
  for(const [type,kind]of [['entrada','inventory_entry'],['salida','inventory_exit'],['merma','inventory_waste']])assert.equal(docs.movementDocument({...movement,type}).kind,kind);

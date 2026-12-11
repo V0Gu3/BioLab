@@ -9,6 +9,26 @@ test('cotizar USD en USD conserva 84.27 y la protección solo se pide al convert
   assert.equal(context.quotationProductPrice({sourceCurrency:'USD',sourcePrice:84.27},'MXN').protectionPercent,10);
   assert.equal(conversions,1);
 });
+test('C10-06: el precio en pesos se convierte desde el precio origen mostrado a dos decimales',()=>{
+  const fx=fs.readFileSync(require.resolve('../currency.js'),'utf8');
+  const start=fx.indexOf('  function protectedPrice('),end=fx.indexOf('  function quotationSnapshot(',start);
+  const record={rates:{USD:19.8195,MXN:1}};
+  const context=loadFunctions(['roundQuotationMoney','quotationProductPrice','convertQuotationLineToReference'],{
+    quotationRecord:()=>record,state:{protectionPercent:10},dateOf:()=> '2026-12-08',today:()=> '2026-12-08',window:{}
+  });
+  vm.runInContext(fx.slice(start,end)+'window.BioFX={protectedPrice};',context);
+  for(const [sourcePrice,usd,mxn] of [
+    [55.9867,55.99,1220.66],[202.5068,202.51,4415.01],[842.6668,842.67,18371.43],
+    [32.5065,32.51,708.77],[84.27,84.27,1837.21]
+  ]){
+    const item={sourcePrice,sourceCurrency:'USD',quantity:1};
+    const pesos=context.convertQuotationLineToReference(item,'MXN');
+    assert.equal(pesos.unitPrice,mxn);
+    assert.equal(pesos.sourcePrice,sourcePrice);
+    assert.equal(pesos.sourceUnitPrice,usd);
+    assert.equal(context.convertQuotationLineToReference(pesos,'USD').unitPrice,usd);
+  }
+});
 test('el resumen exportado distingue USD/USD de la tasa informativa USD/MXN',()=>{
   const context=loadFunctions(['quotationFxSummary']);
   const quote={exchangeRate:19.1648,exchangeProtection:10,items:[{sourceCurrency:'USD',currency:'USD',fx:{rate:1,protectionPercent:0}}]};

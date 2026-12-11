@@ -37,6 +37,17 @@ test('C8-09: revisar una cotización conserva las condiciones y fecha que tenía
  ui.api.edit(quote,'Revisión QA');assert.equal(ui.el('#quotationPaymentMethod').value,'credit');assert.equal(ui.el('#quotationCreditDays').value,'45');assert.equal(ui.el('#quotationPaymentTerms').value,quote.paymentTerms);assert.equal(ui.el('#quotationPaymentDate').value,quote.paymentDate);
  ui.api.reset();ui.api.select('C1');assert.equal(ui.el('#quotationPaymentMethod').value,'cash');
 });
+test('Renovar conserva las partidas y pide fechas nuevas sin copiar la solicitud de anticipo',()=>{
+ const ui=paymentUI(fixtures());const quote={id:'COT-ANTERIOR',client:'Escuela Superior',paymentMethod:'cash',paymentDate:'2020-12-25',deliveryDate:'2020-12-31',advanceApplicationMode:'manual',items:[{name:'Producto QA',quantity:2,unitPrice:100,deliveryDate:'2020-12-29'}]};
+ ui.el('#quotationDeliveryDate').value='2020-12-31';
+ ui.api.edit(quote,'Nueva vigencia','renewal');
+ assert.equal(ui.el('#quotationDeliveryDate').value,'');
+ assert.equal(ui.el('#quotationPaymentDate').value,'');
+ assert.equal(ui.el('#quotationAdvanceMode').value,'none');
+ assert.equal(ui.context.quotationDraftItems[0].deliveryDate,'');
+ assert.equal(ui.context.quotationDraftItems[0].quantity,2);
+ assert.equal(quote.items[0].deliveryDate,'2020-12-29');
+});
 test('C8-09: un cliente nuevo conserva el plazo capturado y no recibe 30 días fijos',()=>{
  const clients=[],ui=paymentUI(clients);ui.api.upsert({client:'Nuevo QA',paymentMethod:'credit',creditDays:45});assert.equal(clients[0].creditDays,45);assert.equal(clients[0].paymentMethod,'credit');
 });

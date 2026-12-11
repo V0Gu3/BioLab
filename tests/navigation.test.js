@@ -49,8 +49,8 @@ test('una recarga conserva la sección activa y la posición de lectura', () => 
 
 test('editar una cotización abre una revisión auditable y la conversión se identifica como pedido interno', () => {
   const app = fs.readFileSync(require.resolve('../app.js'), 'utf8');
-  assert.match(app, /function openQuotationForEditing\(quotation,reason\)/);
-  assert.match(app, /Edición justificada:/);
+  assert.match(app, /function openQuotationForEditing\(quotation,reason,kind='edit'\)/);
+  assert.match(app, /Sustituye a/);
   assert.match(app, /data-view="newQuotationView"/);
   assert.match(app, /Convertir en pedido interno/);
 });

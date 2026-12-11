@@ -5,7 +5,7 @@
   const read = (key, fallback) => { try { return JSON.parse(root.localStorage.getItem(key) || 'null') ?? fallback; } catch { return fallback; } };
   const text = value => String(value ?? '').trim();
   const escapeHtml = value => text(value).replace(/[&<>'"]/g, char => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', "'": '&#39;', '"': '&quot;' }[char]));
-  const dateOf = item => item.at || item.createdAtISO || item.createdAt || item.appliedAt || item.updatedAt || item.date || item.deliveredAt || new Date(0).toISOString();
+  const dateOf = item => item.at || item.createdAtISO || item.createdAtTimestamp || item.createdAt || item.appliedAt || item.updatedAt || item.date || item.deliveredAt || new Date(0).toISOString();
   const displayDate = value => {
     const raw = text(value), dateOnly = raw.match(/^(\d{4})-(\d{2})-(\d{2})$/);
     if (dateOnly) return { date: `${dateOnly[3]}/${dateOnly[2]}/${dateOnly[1]}`, time: 'Sin hora' };
@@ -15,12 +15,31 @@
   const labels = { document: 'Documento', movement: 'Movimiento', operation: 'Operación', currency: 'Divisas', access: 'Acceso' };
   const icons = { document: 'file-check-2', movement: 'arrow-right-left', operation: 'workflow', currency: 'landmark', access: 'key-round' };
   const accessTitles={session_user_changed:'Cambio de usuario de sesión',workspace_mode_changed:'Cambio de espacio de trabajo',workspace_training_changed:'Cambio de configuración de Pruebas',user_updated:'Usuario actualizado',user_created:'Usuario creado',user_deleted:'Usuario eliminado',role_permissions_updated:'Permisos del perfil actualizados'};
-  const technicalId=value=>/^(?:RECEIPT|DELIVERY|ACL)-?\d+$|^FXA-[a-z0-9-]+$|^quotation-cancelled:|^QUOTATION:[0-9a-f-]+$/i.test(text(value));
+  const technicalId=value=>/^(?:RECEIPT|DELIVERY|ACL)-?\d+$|^(?:AUD|LIN)-|^FXA-[a-z0-9-]+$|^quotation-cancelled:|^QUOTATION:[0-9a-f-]+$|^(?:advance|advance-application|quotation-revision|quotation-terms):/i.test(text(value));
   const deliveryStateLabel=value=>({partial:'Entrega parcial',complete:'Entrega completa',delivered:'Entregada',pending:'Pendiente de entrega',cancelled:'Entrega cancelada'})[text(value).toLowerCase()]||text(value);
   const historicalDetail=value=>text(value).replace(/(\d+) recepción\(es\) duplicadas/g,(_,count)=>`${count} ${Number(count)===1?'recepción duplicada':'recepciones duplicadas'}`);
+  const manualOperationOrigins = new Map([
+    ['Cliente editado', 'Clientes'],
+    ['Proveedor editado', 'Proveedores'],
+    ['Producto editado', 'Catálogo de productos'],
+    ['Borrador de cotización descartado', 'Cotizaciones']
+  ]);
+
   function displayReference(item,operations){
-    const resolve=value=>{const raw=text(value);if(!raw)return '';if(raw.startsWith('quotation-cancelled:'))return raw.split(':')[1]||'';const receipt=(operations.receipts||[]).find(entry=>text(entry.id)===raw);if(receipt)return root.BioReceiptPresentation?.folioLabel?.(receipt)||text(receipt.reference)||'Recepción sin folio comercial';const shipment=(operations.shipments||[]).find(entry=>text(entry.id)===raw);if(shipment)return root.BioDeliveryPresentation?.folioLabel?.(shipment)||'Remisión sin folio comercial';return technicalId(raw)?'':raw;};
-    return [...new Set([resolve(item.reference),resolve(item.id)].filter(value=>value&&value!=='Sin referencia'))].join(' · ')||'Sin referencia comercial';
+    const resolve=value=>{
+      const raw=text(value);if(!raw)return '';
+      if(raw.startsWith('quotation-cancelled:'))return raw.split(':')[1]||'';
+      const receipt=(operations.receipts||[]).find(entry=>text(entry.id)===raw);
+      if(receipt)return root.BioReceiptPresentation?.folioLabel?.(receipt)||'Recepción sin folio comercial';
+      const shipment=(operations.shipments||[]).find(entry=>text(entry.id)===raw);
+      if(shipment)return root.BioDeliveryPresentation?.folioLabel?.(shipment)||'Remisión sin folio comercial';
+      const movement=(operations.inventoryMovements||[]).find(entry=>text(entry.id)===raw||text(entry.folio)===raw);
+      if(movement)return root.BioFlowDocs?.inventoryMovementReference(movement,operations)||movement.requisitionId||'';
+      if(/^LIN-/i.test(raw))return text((operations.orderLines||[]).find(entry=>text(entry.id)===raw)?.requisitionId);
+      return technicalId(raw)?'':raw;
+    };
+    const visibleId = item.category !== 'movement' && /^MOV-/i.test(item.id) ? '' : resolve(item.id);
+    return [...new Set([resolve(item.reference),visibleId].filter(value=>value&&value!=='Sin referencia'))].join(' · ')||'Sin referencia comercial';
   }
   let visible = [], auditPage = 1;
   let permanentHistory=[],historyTimer,historySequence=0;
@@ -53,12 +72,58 @@
     downloadKind: options.downloadKind || '', downloadId: text(options.downloadId || item.id || item.folio || '')
   });
 
+  const auditAmount = (amount, currency = 'MXN') => Number(amount || 0).toLocaleString('es-MX', { style: 'currency', currency, currencyDisplay: 'code' });
+
   function collect() {
     const operational = read('nexo-order-operations-v1', {}), rows = [];
+    const access = read('nexo-access-v1', {});
+    const userNames = new Map((access.users || []).map(user => [text(user.id), text(user.name)]));
     (operational.auditLog || []).forEach(item => rows.push(record('operation', 'Flujo operativo', item, { title: root.BioOrderLabels?.auditActionLabel(item.action) || item.action, reference: item.reference || item.entityId, detail: historicalDetail(item.detail || item.notes || item.observations || item.reason || item.source) })));
     const manual=read('nexo-movements',[])||[],manualIds=new Set(manual.map(item=>String(item.id)));
     (operational.inventoryMovements || []).filter(item=>!manualIds.has(String(item.id))&&!manualIds.has(String(item.folio))).forEach(item => rows.push(record('movement', 'Inventario operativo', item, { title: `${item.type === 'entry' ? 'Entrada' : 'Salida'} de almacén`, reference: item.sourceDocumentId || item.requisitionId, detail: `${item.catalog || 'Producto'} · ${item.quantity || 0} ${Number(item.quantity)===1?'ud.':'uds.'} · ${item.reason || ''}`, downloadKind: 'inventory', downloadId: item.id })));
-    manual.forEach(item => rows.push(record(['entrada','salida','traspaso','merma'].includes(String(item.type).toLowerCase())?'movement':'operation', 'Movimientos', item, { reference: item.detail, detail: `${item.title || item.type || 'Movimiento'}${item.evidence?.length ? ` · ${item.evidence.length} evidencia${item.evidence.length === 1 ? '' : 's'} con huella SHA-256` : ''}` })));
+    manual.forEach(item => {
+      const origin = manualOperationOrigins.get(item.title);
+      const warehouseMovement = !origin && ['entrada','salida','traspaso','merma'].includes(text(item.type).toLowerCase());
+      const reference = origin ? item.reference || text(item.detail).split(' · ',1)[0] : item.reference || item.detail;
+      rows.push(record(warehouseMovement?'movement':'operation', origin || (warehouseMovement?'Movimientos':'Operación'), item, {
+        title:item.title || item.type || 'Movimiento', reference,
+        detail: `${item.detail || item.title || item.type || 'Movimiento'}${item.evidence?.length ? ` · ${item.evidence.length} evidencia${item.evidence.length===1?'':'s'} con huella SHA-256` : ''}`
+      }));
+    });
+
+    const supplierRegistrations = new Set(manual.filter(item => item.title === 'Proveedor registrado').map(item => String(item.reference)));
+    for (const supplier of read('nexo-suppliers', [])) {
+      if (!supplier.createdAtISO || supplierRegistrations.has(String(supplier.id))) continue;
+      rows.push(record('operation', 'Proveedores', { ...supplier, id: `supplier-registration:${supplier.id}` }, {
+        title: 'Proveedor registrado', reference: supplier.id, detail: `${supplier.name} · Alta de proveedor`
+      }));
+    }
+    for (const client of read('nexo-clients', [])) {
+      const registrations = new Map((client.auditHistory || []).filter(event => event.title === 'Anticipo registrado').map(event => [event.advanceId, event]));
+      for (const advance of client.advances || []) {
+        const event = registrations.get(advance.id);
+        const reason = event?.reason || advance.reason || 'Sin motivo registrado';
+        if (event) {
+          const applicationDetail = event.orderId ? ` · Aplicado a ${event.orderId}: ${auditAmount(event.applied, advance.currency)}` : '';
+          rows.push(record('operation', 'Anticipos', { id: `advance:${advance.id}`, at: event.at }, {
+            title: 'Anticipo registrado', reference: event.orderId || client.internalNumber || client.id, user: event.by,
+            detail: `${client.name} · ${auditAmount(advance.amount, advance.currency)} · Motivo: ${reason}${applicationDetail}`
+          }));
+        }
+        (advance.applications || []).forEach((application, index) => {
+          if (!application.orderId || (application.orderId === event?.orderId && application.at === event.at && Number(application.amount) === Number(event.applied))) return;
+          rows.push(record('operation', 'Anticipos', { id: `advance-application:${advance.id}:${application.orderId}:${index}`, at: application.at }, {
+            title: 'Anticipo aplicado al pedido', reference: application.orderId, user: application.by,
+            detail: `${client.name} · ${auditAmount(application.amount, application.currency || advance.currency)} · Anticipo ${advance.id} · Motivo del anticipo: ${reason}`
+          }));
+        });
+      }
+    }
+    (read('nexo-sales-quotations',[])||[]).forEach(quotation=>(quotation.editHistory||[]).forEach((event,index)=>rows.push(record('document','Cotizaciones',{id:`quotation-revision:${quotation.id}:${index}`,at:event.at},{
+      title:event.kind==='renewal'?'Cotización renovada':event.newQuotationId?'Cotización editada y sustituida':'Edición justificada de cotización',reference:quotation.id,user:event.by,
+      detail:`${event.newQuotationId?`Nueva versión ${event.newQuotationId} · `:''}Motivo: ${event.reason||'No registrado'}`,downloadKind:'quotation',downloadId:quotation.id
+    }))));
+    (read('nexo-quotation-terms-v1',{}).audit||[]).forEach(change=>rows.push(record('operation','Configuración comercial',{id:`quotation-terms:${change.version}`,at:change.at},{title:'Textos predeterminados de cotización actualizados',reference:`Versión ${change.version}`,user:change.by,detail:`Motivo: ${change.reason||'No registrado'}`})));
 
     const documentSources = [
       ['nexo-sales-quotations', 'Cotizaciones', 'Cotización', 'quotation'],
@@ -67,10 +132,11 @@
       ['nexo-price-loads', 'Listas de precios', 'Comprobante de carga de precios', 'price_load']
     ];
     documentSources.forEach(([key, origin, title, kind]) => (read(key, []) || []).forEach(item => rows.push(record('document', origin, item, { title, reference: item.quotationId || item.supplierName || item.movementId, detail: item.client || item.fileName || item.productName || item.status, downloadKind: kind }))));
+    (read('nexo-commercial-orders', []) || []).filter(order => order.status === 'cancelled').forEach(order => rows.push(record('document', 'Pedidos internos', { id: `order-cancelled:${order.id}`, at: order.cancelledAtISO }, { title: 'Pedido interno cancelado', reference: order.id, user: order.cancelledBy, detail: `Motivo: ${order.cancellationReason || 'No registrado'}`, downloadKind: 'client_order', downloadId: order.id })));
     const verifiedHistory=permanentHistory.filter(event=>event.workspace===workspace());
     const verifiedCancellations=new Set(verifiedHistory.filter(event=>event.eventType==='quotation_cancelled').map(event=>event.quotationId));
     (read('nexo-sales-quotations',[])||[]).filter(quotation=>!verifiedCancellations.has(quotation.id)).forEach(quotation=>(quotation.statusHistory||[]).filter(event=>event.status==='cancelled').forEach((event,index)=>rows.push(record('document','Cotizaciones',{...event,id:`quotation-cancelled:${quotation.id}:${index}`},{title:'Cotización cancelada',reference:quotation.id,user:event.by,detail:event.reason||'Motivo histórico no registrado',downloadKind:'quotation',downloadId:quotation.id}))));
-    verifiedHistory.forEach(event=>rows.push(record('document',`Auditoría permanente · ${event.workspace==='training'?'Pruebas':'Operativo'}`,{id:event.id,at:event.occurredAt},{title:event.eventType==='quotation_cancelled'?'Cotización cancelada':'Cotización eliminada por restablecimiento',reference:event.quotationId,user:[event.actorName,event.actorId].filter(Boolean).join(' · '),detail:event.reason||'Motivo no registrado'})));
+    verifiedHistory.forEach(event=>rows.push(record('document',`Auditoría permanente · ${event.workspace==='training'?'Pruebas':'Operativo'}`,{id:event.id,at:event.occurredAt},{title:event.eventType==='quotation_cancelled'?'Cotización cancelada':'Cotización eliminada por restablecimiento',reference:event.quotationId,user:event.actorName||userNames.get(text(event.actorId)),detail:event.reason||'Motivo no registrado'})));
     const operationalDocuments = [
       ['supplierOrders', 'OC a proveedores', 'Orden de compra a proveedor', 'supplier_order'],
       ['supplierInvoices', 'Facturas de proveedor', 'Factura de proveedor', 'generic_document'],
@@ -78,11 +144,18 @@
       ['customerInvoices', 'Facturas a clientes', 'Factura al cliente', 'generic_document'],
       ['shipments', 'Remisiones', 'Remisión de entrega', 'remision']
     ];
-    operationalDocuments.forEach(([key, origin, title, kind]) => (operational[key] || []).forEach(item => rows.push(record('document', origin, item, { title, reference: item.supplierOrderId || item.requisitionId || (item.supplierOrderIds || []).join(', '), detail: item.supplierName || item.observations || (key==='shipments'?deliveryStateLabel(item.type||item.status):item.type||item.status), downloadKind: kind }))));
+    operationalDocuments.forEach(([key, origin, title, kind]) => (operational[key] || []).forEach(item => {
+      const document = key==='supplierOrders'&&item.approvedAt ? {...item,at:item.approvedAt} : item;
+      rows.push(record('document', origin, document, { title, reference: item.supplierOrderId || item.requisitionId || (item.supplierOrderIds || []).join(', '), detail: item.supplierName || item.observations || (key==='shipments'?deliveryStateLabel(item.type||item.status):item.type||item.status), downloadKind: kind }));
+    }));
     (read('nexo-fx-v1', {}).audit || []).forEach(item => rows.push(record('currency', 'Divisas', item, { title: root.BioFX?.auditPresentation?.(item)?.title || ({daily_rates_confirmed:'Actualización diaria confirmada',daily_sources_consulted:'Fuentes diarias consultadas'})[item.event] || 'Evento de divisas', reference: item.source || item.reason || (item.event==='daily_sources_consulted'?'Consulta de fuentes cambiarias':item.event==='daily_rates_confirmed'?'Tipos de cambio confirmados':'Registro de divisas'), user: item.userName })));
-    (read('nexo-access-v1', {}).audit || []).forEach(item => rows.push(record('access', 'Seguridad', item, { title: accessTitles[item.type]||'Evento de acceso', reference: item.type==='session_user_changed'?'Cambio de sesión':item.entityId || `${item.before || ''} → ${item.after || ''}` })));
+    (access.audit || []).forEach(item => rows.push(record('access', 'Seguridad', item, { title: accessTitles[item.type]||'Evento de acceso', reference: item.type==='session_user_changed'?'Cambio de sesión':item.entityId || `${item.before || ''} → ${item.after || ''}` })));
     const seen = new Set();
-    return rows.filter(item => { const key = `${item.category}|${item.id}`; if (seen.has(key)) return false; seen.add(key); return true; }).sort((a, b) => new Date(b.at) - new Date(a.at));
+    return rows.filter(item => { const key = `${item.category}|${item.id}`; if (seen.has(key)) return false; seen.add(key); return true; }).map(item => {
+      const name = userNames.get(item.user);
+      if (name || /^USR-[\w-]+$/i.test(item.user)) return {...item,user:name||'Responsable no registrado'};
+      return item;
+    }).sort((a, b) => new Date(b.at) - new Date(a.at));
   }
 
   function filtered(rows = collect()) {
@@ -131,8 +204,10 @@
 
   function exportCsv() {
     if (!root.BioAccess?.can('audit')) return;
-    const quote = value => `"${text(value).replaceAll('"', '""')}"`, body = [['ID', 'Categoría', 'Registro', 'Origen', 'Referencia', 'Usuario', 'Fecha', 'Detalle'], ...visible.map(item => [item.id, labels[item.category], item.title, item.origin, item.reference, item.user, item.at, item.detail])].map(row => row.map(quote).join(',')).join('\r\n');
-    const link = root.document.createElement('a'); link.href = URL.createObjectURL(new Blob([`\uFEFF${body}`], { type: 'text/csv;charset=utf-8' })); link.download = `auditoria-${BRAND.filePrefix}-${new Date().toISOString().slice(0, 10)}.csv`; link.click(); URL.revokeObjectURL(link.href);
+    const localDate = value => { const shown = displayDate(value); return shown.time === 'Sin hora' || shown.time === 'Sin fecha exacta' ? shown.date : `${shown.date} ${shown.time}`; };
+    const quote = value => `"${text(value).replaceAll('"', '""')}"`, body = [['ID', 'Categoría', 'Registro', 'Origen', 'Referencia', 'Usuario', 'Fecha (Ciudad de México)', 'Detalle'], ...visible.map(item => [item.id, labels[item.category], item.title, item.origin, item.reference, item.user, localDate(item.at), item.detail])].map(row => row.map(quote).join(',')).join('\r\n');
+    const day = new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Mexico_City', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date());
+    const link = root.document.createElement('a'); link.href = URL.createObjectURL(new Blob([`\uFEFF${body}`], { type: 'text/csv;charset=utf-8' })); link.download = `auditoria-${BRAND.filePrefix}-${day}.csv`; link.click(); URL.revokeObjectURL(link.href);
   }
 
   q('#auditList')?.addEventListener('click', event => { const button = event.target.closest('[data-audit-download]'); if (button) download(visible.find(item => item.id === button.dataset.auditDownload)); });
