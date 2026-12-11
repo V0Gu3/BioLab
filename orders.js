@@ -57,6 +57,7 @@
       localStorage.setItem(STORAGE_KEY, serialized);
       localStorage.removeItem(`${STORAGE_KEY}-transaction`);
       store = nextStore;
+      window.dispatchEvent(new CustomEvent('bio:orders-store-updated'));
       return true;
     } catch {
       localStorage.removeItem(`${STORAGE_KEY}-transaction`);
