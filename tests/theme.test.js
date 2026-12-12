@@ -207,7 +207,8 @@ test('todos los modales y menús auxiliares usan la identidad de la paleta activ
   const html = fs.readFileSync(require.resolve('../index.html'), 'utf8');
   const css = fs.readFileSync(require.resolve('../theme.css'), 'utf8');
   const dialogs = [...html.matchAll(/<dialog\s+id="([^"]+)"/g)].map(match => match[1]);
-  assert.equal(dialogs.length, 25);
+  assert.equal(dialogs.length, 26);
+  assert.ok(dialogs.includes('supplierOrderItemsDialog'));
   assert.ok(dialogs.includes('quotationCancelDialog'));
   assert.ok(dialogs.includes('internalOrderActivationDialog'));
   assert.ok(dialogs.includes('productRetirementDialog'));
