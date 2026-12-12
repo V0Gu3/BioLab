@@ -3,7 +3,7 @@ const app=fs.readFileSync(require.resolve('../app.js'),'utf8'),code=app.slice(ap
 function harness({hash='',saved=null}={}){
  const events={},classes=()=>{const set=new Set();return{contains:x=>set.has(x),add:x=>set.add(x),toggle:(x,on)=>on?set.add(x):set.delete(x)};};
  const pages=['panel','inventarioView','newInternalOrderView','reportesView'].map(id=>({id,classList:classes()})),urls=['#panel','#inventario','#nuevo-pedido-interno','#reportes'];
- let extraClicks=0;const links=pages.map((p,i)=>({dataset:{view:p.id},hash:urls[i],hidden:false,textContent:p.id,classList:classes(),closest:()=>null,addEventListener(type,fn){this.handler=fn},click(){extraClicks++;this.handler({preventDefault(){}})}}));
+ let extraClicks=0;const links=pages.map((p,i)=>({dataset:{view:p.id},hash:urls[i],hidden:false,textContent:p.id,classList:classes(),closest:()=>null,cloneNode(){return{textContent:this.textContent,querySelector:()=>null}},addEventListener(type,fn){this.handler=fn},click(){extraClicks++;this.handler({preventDefault(){}})}}));
  const crumb={},field={value:'Borrador sin guardar'},location={hash},entries=[{hash,state:null}];let position=0,savedState=saved,refreshes=0;
  const history={scrollRestoration:'auto',get state(){return entries[position].state},replaceState(state,_,url){entries[position]={hash:url??location.hash,state};if(url)location.hash=url;},pushState(state,_,url){entries.splice(position+1);entries.push({hash:url,state});position++;location.hash=url;}};
  const window={location,history,scrollY:0,addEventListener:(type,fn)=>{events[type]=fn},scrollTo:({top})=>{window.scrollY=top}};
