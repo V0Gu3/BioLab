@@ -41,6 +41,15 @@ test('cierre C8: preparar un documento no regenera los iconos de otros paneles',
  const subtree={querySelectorAll:()=>[button]};c.enhance(subtree);c.enhance(subtree);
  assert.equal(calls.length,1);assert.equal(calls[0].nameAttr,'data-bio-preview-icon');assert.equal(marked.size,0);assert.equal(button.dataset.previewEnhanced,'true');
 });
+test('OC a proveedor: la vista previa conserva el botón de solo ojo y su ayuda diferida',()=>{
+ const preview=fs.readFileSync(require.resolve('../document-preview.js'),'utf8'),marked=new Set();
+ const icon={attrs:{'data-lucide':'eye'},getAttribute(key){return this.attrs[key]},setAttribute(key,value){this.attrs[key]=value;marked.add(this)},removeAttribute(key){delete this.attrs[key];marked.delete(this)}};
+ const button={dataset:{tooltip:'Ver PDF'},innerHTML:'<i data-lucide="eye"></i>',title:'',matches:selector=>selector.includes('[data-download-supplier-order]'),getAttribute:()=> 'Ver PDF de OCP-1',setAttribute(){},removeAttribute(key){if(key==='title')this.title=''},querySelector:()=>icon,querySelectorAll:()=>[icon]};
+ const document={querySelectorAll:()=>[...marked]},context=vm.createContext({root:{document,lucide:{createIcons(){}}}});
+ vm.runInContext(preview.slice(preview.indexOf('  function enhance('),preview.indexOf("  root.document.addEventListener('click'")),context);
+ context.enhance({querySelectorAll:()=>[button]});
+ assert.equal(button.innerHTML,'<i data-lucide="eye"></i>');assert.equal(button.dataset.tooltip,'Ver PDF');assert.equal(button.title,'');
+});
 test('cierre C8: sólo una recepción individual con permiso administrativo admite excedente en el formulario',()=>{
  const start=source.indexOf('  function setReceiptExcessLimit('),end=source.indexOf('  const toggleReceiptFields',start);let cleared=0;
  const c=vm.createContext({window:{BioFormValidation:{clearFieldError:()=>cleared++}}});vm.runInContext(source.slice(start,end),c);

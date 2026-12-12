@@ -53,7 +53,8 @@
       button.title = 'Vista previa y descarga';
       if (button.getAttribute('aria-label')) button.setAttribute('aria-label', button.getAttribute('aria-label').replace(/^Descargar/i, 'Vista previa y descarga'));
       const icon = button.querySelector('[data-lucide]'); if (icon) icon.setAttribute('data-lucide', 'eye');
-      if (button.matches('[data-download-commercial-order],[data-download-supplier-order]')) button.innerHTML = '<i data-lucide="eye"></i>Ver PDF';
+      if (button.matches('[data-download-supplier-order]')) { button.removeAttribute('title'); button.innerHTML = '<i data-lucide="eye"></i>'; }
+      else if (button.matches('[data-download-commercial-order]')) button.innerHTML = '<i data-lucide="eye"></i>Ver PDF';
       if (button.id === 'downloadOrderAudit') button.innerHTML = '<i data-lucide="eye"></i> Previsualizar expediente';
       button.querySelectorAll('[data-lucide]').forEach(icon => icon.setAttribute('data-bio-preview-icon', icon.getAttribute('data-lucide')));
     });
