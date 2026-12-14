@@ -60,7 +60,8 @@ test('los filtros visibles actualizan resultados y los estados permiten profundi
   const app = fs.readFileSync(require.resolve('../app.js'), 'utf8');
   const orders = fs.readFileSync(require.resolve('../orders.js'), 'utf8');
   for (const id of ['inventoryStatusFilter', 'movementDateFilter', 'movementTypeFilter', 'quotationStatusFilter', 'orderStageFilter']) assert.match(html, new RegExp(`id="${id}"`));
-  assert.match(app, /inventoryStatusFilter'\)\.addEventListener\('change',renderInventoryTable\)/);
+  assert.match(app, /\['inventorySearch','inventoryWarehouseFilter','inventoryStatusFilter','inventoryCurrencyFilter'\]/);
+  assert.match(app, /const resetInventoryPage=\(\)=>\{inventoryPage=1;renderInventoryTable\(\)\}/);
   assert.match(app, /\['movementDateFilter','movementTypeFilter'\]/);
   assert.match(app, /data-inventory-state/);
   assert.match(app, /applyQuotationStatusFilter/);

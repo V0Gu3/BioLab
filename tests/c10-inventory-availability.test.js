@@ -32,7 +32,7 @@ test('C10-01: Existencias separa lo físico, lo apartado y lo libre por almacén
   const helper = app.match(/function inventoryAvailability\(product,warehouseId\)\{[\s\S]*?\n\}/)?.[0];
   const render = app.split('\n').find(line => line.startsWith('function renderInventoryTable(){'));
   assert.ok(helper && render);
-  vm.runInContext(`${helper}\n${render}\nrenderInventoryTable()`, context);
+  vm.runInContext(`${helper}\nlet inventoryPage=1;\n${render}\nrenderInventoryTable()`, context);
   const html = $('#inventoryFullBody').innerHTML;
   assert.match(html, /0 disponibles?<\/strong><small[^>]*>1 apartada para pedidos/);
   assert.match(html, /1 disponible<\/strong>/);

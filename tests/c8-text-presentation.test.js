@@ -41,8 +41,8 @@ test('C9-08: los avisos y la entrega parcial concuerdan con una sola unidad',()=
 
 test('C9-08: Conteos escribe una unidad disponible',()=>{
  const fields=new Map(),$=selector=>{if(!fields.has(selector))fields.set(selector,{innerHTML:'',textContent:''});return fields.get(selector)};
- const line=app.split('\n').find(item=>item.includes("$('#countBody').innerHTML=countableProducts.map"));assert.ok(line);
- vm.runInNewContext(line,{$,countWarehouseId:()=> '1',products:[{id:'P1',name:'Producto QA'}],countWarehouseStock:()=>1,inventoryAvailability:()=>({available:1,reserved:0,committed:0}),countWarehouseQuarantine:()=>0,productImageMarkup:()=>'',escapeHtml:String,updateCountControls(){}});
+ const render=app.slice(app.indexOf('function renderCountBody(){'),app.indexOf('function renderInventoryTable(){'));assert.ok(render.startsWith('function renderCountBody(){'));
+ vm.runInNewContext(`${render}\nrenderCountBody()`,{$,countPage:1,countDrafts:new Map(),countDraftKey:(warehouse,id)=>`${warehouse}|${id}`,countWarehouseId:()=> '1',products:[{id:'P1',name:'Producto QA'}],countWarehouseStock:()=>1,inventoryAvailability:()=>({available:1,reserved:0,committed:0}),countWarehouseQuarantine:()=>0,productImageMarkup:()=>'',escapeHtml:String,signedUnitsLabel:()=> '0 uds.',updateCountControls(){}});
  assert.match(fields.get('#countBody').innerHTML,/1 disponible/);assert.doesNotMatch(fields.get('#countBody').innerHTML,/1 disponibles/);
 });
 
