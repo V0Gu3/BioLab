@@ -1,0 +1,11 @@
+.supplier-list-card { padding: 20px; }
+.supplier-list-toolbar { margin-bottom: 18px; }
+.supplier-list-toolbar .search-field { width: min(520px, 100%); }
+.supplier-list-card .supplier-grid { margin-bottom: 18px; }
+.supplier-list-empty { grid-column: 1 / -1; padding: 32px 16px; color: var(--bio-text-muted); text-align: center; }
+.supplier-list-card .audit-pagination { margin: 0 -20px -20px; border-radius: 0 0 12px 12px; }
+
+@media (max-width: 650px) {
+  .supplier-list-toolbar { align-items: stretch; flex-direction: column; }
+  .supplier-list-toolbar .search-field { width: 100%; }
+}
