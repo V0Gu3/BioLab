@@ -112,7 +112,7 @@ button:disabled { cursor: not-allowed; transform: none !important; box-shadow: n
   border-radius: var(--bio-button-radius) !important;
   background: var(--bio-primary-strong) !important;
   background-image: none !important;
-  color: var(--bio-on-primary) !important;
+  color: #fff !important;
   box-shadow: none !important;
 }
 
@@ -150,6 +150,7 @@ button:disabled { cursor: not-allowed; transform: none !important; box-shadow: n
 .order-dialog .order-dialog-close,
 .document-preview-dialog .document-preview-close {
   width: var(--bio-button-icon-size) !important;
+  min-width: var(--bio-button-icon-size) !important;
   height: var(--bio-button-icon-size) !important;
   min-height: var(--bio-button-icon-size) !important;
   border-radius: var(--bio-button-radius) !important;
@@ -168,7 +169,7 @@ button:disabled { cursor: not-allowed; transform: none !important; box-shadow: n
   .order-dialog-actions, .document-preview-actions) :is(.submit, .confirm-submit, .preview-download):hover:not(:disabled) {
   background: var(--bio-primary) !important;
   border-color: var(--bio-primary) !important;
-  color: var(--bio-on-primary) !important;
+  color: #fff !important;
 }
 
 :is(#movementDialog, #newProductDialog, #actionConfirmDialog, .system-dialog,
