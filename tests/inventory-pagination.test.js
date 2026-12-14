@@ -78,4 +78,10 @@ test('conteos conserva ajustes confirmados de otras páginas y separa almacenes'
   elements.countWarehouseFilter.value = '2';
   vm.runInContext('countPage=1;renderCountBody()', context);
   assert.equal(vm.runInContext('pendingCountAdjustments().length', context), 0);
+  context.products.splice(1);
+  vm.runInContext('renderCountBody()', context);
+  assert.equal(elements.countPagination.hidden, false);
+  assert.equal(elements.countPageInfo.textContent, 'Página 1 de 1');
+  assert.equal(elements.countPrevious.disabled, true);
+  assert.equal(elements.countNext.disabled, true);
 });
