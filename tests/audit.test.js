@@ -11,6 +11,20 @@ function loadAudit(seed, allowed = true, options = {}) {
   return window.BioAudit;
 }
 
+test('el traspaso conserva en Auditoría al responsable anterior, nuevo y motivo', () => {
+  const event = { at: '2026-12-14T12:00:00Z', by: 'Administrador', reason: 'Baja de vendedor', from: { name: 'Ana' }, to: { name: 'Bruno' } };
+  const rows = loadAudit({
+    'nexo-clients': [{ id: 'CLI-1', internalNumber: 'C-001', name: 'Cliente QA', auditHistory: [{ title: 'Cartera traspasada', at: event.at, by: event.by, reason: event.reason, before: { ownerName: 'Ana' }, after: { ownerName: 'Bruno' } }] }],
+    'nexo-sales-quotations': [{ id: 'COT-1', assignmentHistory: [event] }],
+    'nexo-commercial-orders': [{ id: 'PI-1', assignmentHistory: [event] }]
+  }).collect();
+  for (const reference of ['C-001', 'COT-1', 'PI-1']) {
+    const row = rows.find(item => item.reference === reference && item.detail.includes('Ana → Bruno'));
+    assert.ok(row);
+    assert.match(row.detail, /Baja de vendedor/);
+  }
+});
+
 test('consolida documentos, movimientos, operación, divisas y accesos', () => {
   const audit = loadAudit({
     'nexo-order-operations-v1': { auditLog: [{ id: 'AUD-1', action: 'Pedido confirmado', at: '2026-08-30T10:00:00Z' }], inventoryMovements: [{ id: 'INV-1', type: 'entry', quantity: 2, at: '2026-08-30T11:00:00Z' }], supplierOrders: [{ id: 'OCP-1', createdAt: '2026-08-30' }], supplierInvoices: [], receipts: [], customerInvoices: [], shipments: [{ id: 'REM-1', date: '2026-08-30' }] },

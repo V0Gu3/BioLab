@@ -1,0 +1,19 @@
+.access-user-head,.access-user-row{grid-template-columns:1.5fr .7fr .55fr .8fr 194px}
+.access-user-actions button{flex:0 0 34px;width:34px;height:34px;border-radius:8px}
+.access-user-actions [data-review-seller-portfolio]{border-color:color-mix(in srgb,var(--bio-primary) 35%,var(--bio-border));background:var(--bio-primary-soft);color:var(--bio-primary-readable)}
+.access-user-actions [data-review-seller-portfolio]:hover{border-color:var(--bio-primary);background:var(--bio-primary-soft)}
+.seller-portfolio-dialog{width:min(760px,calc(100% - 24px))}
+.seller-portfolio-dialog .portfolio-summary{margin:0 0 12px;color:var(--bio-text);font-size:11px;line-height:1.5}
+.seller-portfolio-dialog .portfolio-select-all{display:flex;align-items:center;gap:8px;margin:0 0 9px;color:var(--bio-text);font-size:11px;font-weight:800}
+.seller-portfolio-dialog .portfolio-list{max-height:260px;overflow:auto;border:1px solid var(--bio-border);border-radius:10px;background:var(--bio-surface-soft)}
+.seller-portfolio-dialog .portfolio-item{display:flex;align-items:flex-start;gap:10px;padding:11px 12px;border-bottom:1px solid var(--bio-border);cursor:pointer}
+.seller-portfolio-dialog .portfolio-item:last-child{border-bottom:0}
+.seller-portfolio-dialog .portfolio-item:hover{background:var(--bio-primary-soft)}
+.seller-portfolio-dialog .portfolio-item input{flex:none;margin-top:2px;accent-color:var(--bio-primary)}
+.seller-portfolio-dialog .portfolio-item span{min-width:0}
+.seller-portfolio-dialog .portfolio-item strong,.seller-portfolio-dialog .portfolio-item small,.seller-portfolio-dialog .portfolio-folios{display:block;overflow-wrap:anywhere}
+.seller-portfolio-dialog .portfolio-item strong{color:var(--bio-text);font-size:11px}
+.seller-portfolio-dialog .portfolio-item small{margin-top:3px;color:var(--bio-text-muted);font-size:9px}
+.seller-portfolio-dialog .portfolio-folios{margin-top:4px;color:var(--bio-primary-readable);font:600 9px 'DM Mono',monospace;line-height:1.4}
+.seller-portfolio-dialog .form-grid{margin-top:16px}
+.seller-portfolio-dialog .confirm-note{margin-top:14px;font-size:10px}

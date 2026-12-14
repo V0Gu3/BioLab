@@ -165,6 +165,15 @@
     dialog.showModal(); window.lucide?.createIcons(); q('#systemPasswordResetValue').focus();
   }
 
+  async function assertNoSellerPortfolio(user) {
+    if (user?.role !== 'seller') return;
+    const response = await fetch(`/api/seller-portfolio/${encodeURIComponent(user.id)}`, { credentials: 'same-origin', headers: { 'x-bio-workspace': 'operational' } });
+    const result = await response.json();
+    if (!response.ok) throw new Error(result.error || 'No fue posible revisar la cartera.');
+    const { clients, quotations, orders } = result.portfolio.counts;
+    if (clients || quotations || orders) throw new Error(`La baja está protegida: ${clients} clientes, ${quotations} cotizaciones y ${orders} pedidos siguen asignados. Usa «Revisar y traspasar cartera».`);
+  }
+
   function openUserStatusDialog(userId) {
     if (!access.can('user_manage')) return toast('Solo el administrador puede cambiar el estado de un usuario.');
     const user = access.getState().users.find(item => item.id === userId);
@@ -173,7 +182,7 @@
     const dialog = document.createElement('dialog'); dialog.className = 'system-dialog access-user-dialog';
     dialog.innerHTML = `<form><div class="modal-title"><div class="modal-heading"><span class="modal-icon"><i data-lucide="${nextStatus === 'inactive' ? 'lock-keyhole' : 'user-check'}"></i></span><div><p class="eyebrow">CONTROL DE ACCESO</p><h2>${action}</h2></div></div><button type="button" class="close" aria-label="Cerrar"><i data-lucide="x"></i></button></div><div class="modal-body"><p class="subtitle">${nextStatus === 'inactive' ? 'El usuario no podrá iniciar sesión mientras permanezca bloqueado.' : 'El usuario podrá volver a iniciar sesión con su contraseña actual.'}</p><p class="confirm-note">${escapeHtml(user.name)} · ${escapeHtml(user.email)}</p><label class="field wide"><span>Justificación <em>obligatoria</em></span><textarea required rows="3" placeholder="Indica el motivo de esta acción"></textarea></label></div><div class="modal-actions"><button type="button" class="cancel">Cancelar</button><button class="submit" type="submit">${action} <i data-lucide="check"></i></button></div></form>`;
     document.body.append(dialog); const close = () => { dialog.close(); dialog.remove(); }; dialog.querySelectorAll('.close,.cancel').forEach(button => button.addEventListener('click', close));
-    dialog.querySelector('form').addEventListener('submit', async event => { event.preventDefault(); const reason = dialog.querySelector('textarea').value.trim(); if (!reason) return toast('La justificación es obligatoria.'); const result = access.saveUser({ ...user, status: nextStatus, reason }); if (!result.ok) return toast(result.message); try { await window.BioPersistence?.flush({ throwOnError: true }); close(); toast(`${user.name} fue ${nextStatus === 'inactive' ? 'bloqueado' : 'reactivado'} correctamente.`); } catch (error) { toast(error.message || 'No fue posible guardar el cambio en la base central.'); } });
+    dialog.querySelector('form').addEventListener('submit', async event => { event.preventDefault(); const reason = dialog.querySelector('textarea').value.trim(); if (!reason) return toast('La justificación es obligatoria.'); try { if (nextStatus === 'inactive') await assertNoSellerPortfolio(user); const result = access.saveUser({ ...user, status: nextStatus, reason }); if (!result.ok) return toast(result.message); await window.BioPersistence?.flush({ throwOnError: true }); close(); toast(`${user.name} fue ${nextStatus === 'inactive' ? 'bloqueado' : 'reactivado'} correctamente.`); } catch (error) { toast(error.message || 'No fue posible guardar el cambio en la base central.'); } });
     dialog.showModal(); window.lucide?.createIcons(); dialog.querySelector('textarea').focus();
   }
 
@@ -245,6 +254,10 @@
     const checked = new Set([...q('#systemUserPermissions').querySelectorAll('input:checked')].map(input => input.value));
     const permissionGrants = [...checked].filter(permission => !baseline.has(permission)), permissionDenials = [...baseline].filter(permission => !checked.has(permission));
     const email = q('#systemUserEmail').value.trim().toLowerCase(), password = q('#systemUserPassword').value, originalId = q('#systemUserId').value || null;
+    const originalUser = access.getState().users.find(user => user.id === originalId);
+    if (originalUser?.role === 'seller' && originalUser.status === 'active' && q('#systemUserStatus').value === 'inactive') return toast('Usa «Bloquear usuario» después de traspasar la cartera para registrar el motivo.');
+    try { if (originalUser?.role === 'seller' && role !== 'seller') await assertNoSellerPortfolio(originalUser); }
+    catch (error) { return toast(error.message); }
     const result = access.saveUser({ id: originalId, name: q('#systemUserName').value, email, role, sellerNumber: q('#systemUserSellerNumber').value, status: q('#systemUserStatus').value, permissionGrants, permissionDenials });
     if (!result.ok) return toast(result.message);
     const user = access.getState().users.find(item => item.email.toLowerCase() === email);

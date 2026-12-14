@@ -204,6 +204,11 @@ test('expone la API REST sobre PostgreSQL', async () => {
     const sellerClient = adminPortfolio.state['nexo-clients'].find(client => client.id === 'CLI-SELLER');
     assert.equal(sellerClient.name, 'Cartera vendedor actualizada');
     assert.equal(sellerClient.ownerId, 'USR-005');
+    assert.equal((await fetch(`${base}/api/auth/users/USR-005`, { method: 'DELETE', headers, body: JSON.stringify({ reason: 'Baja de prueba automatizada.' }) })).status, 409);
+    const accessForHandover = adminPortfolio.state['nexo-access-v1'];
+    accessForHandover.users.push({ id: 'USR-008', name: 'Vendedor sucesor', email: 'sucesor@probiolab.test', role: 'seller', sellerNumber: 'V-008', status: 'active' });
+    assert.equal((await fetch(`${base}/api/state/nexo-access-v1`, { method: 'PUT', headers, body: JSON.stringify({ payload: accessForHandover }) })).status, 200);
+    assert.equal((await fetch(`${base}/api/seller-portfolio/transfer`, { method: 'POST', headers, body: JSON.stringify({ sourceId: 'USR-005', targetId: 'USR-008', clientIds: ['CLI-SELLER'], quotationIds: ['COT-SELLER'], orderIds: [], reason: 'Baja de prueba automatizada.' }) })).status, 200);
     const deletedUser = await fetch(`${base}/api/auth/users/USR-005`, { method: 'DELETE', headers, body: JSON.stringify({ reason: 'Baja de prueba automatizada.' }) });
     assert.equal(deletedUser.status, 200);
     const auditorDelta = await fetch(`${base}/api/bootstrap`, { headers: { ...auditorHeaders, 'If-None-Match': auditorBootstrapEtag, 'X-Bio-State-Revisions': JSON.stringify(auditorBootstrap.revisions), 'X-Bio-State-Keys': JSON.stringify(auditorBootstrap.readableKeys) } }).then(response => response.json());

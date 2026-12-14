@@ -99,6 +99,13 @@
       }));
     }
     for (const client of read('nexo-clients', [])) {
+      for (const event of (client.auditHistory || []).filter(item => item.title === 'Cartera traspasada')) {
+        if (manual.some(item => item.title === 'Cartera traspasada' && String(item.reference) === String(client.internalNumber || client.id) && String(item.detail || '').includes(event.reason || ''))) continue;
+        rows.push(record('operation', 'Clientes', { id: `portfolio:${client.id}:${event.at}`, at: event.at }, {
+          title: 'Cartera traspasada', reference: client.internalNumber || client.id, user: event.by,
+          detail: `${client.name} · ${event.before?.ownerName || 'Sin asignar'} → ${event.after?.ownerName || 'Sin asignar'} · Motivo: ${event.reason || 'No registrado'}`
+        }));
+      }
       const registrations = new Map((client.auditHistory || []).filter(event => event.title === 'Anticipo registrado').map(event => [event.advanceId, event]));
       for (const advance of client.advances || []) {
         const event = registrations.get(advance.id);
@@ -118,6 +125,12 @@
           }));
         });
       }
+    }
+    for (const [key, origin] of [['nexo-sales-quotations', 'Cotizaciones'], ['nexo-commercial-orders', 'Pedidos internos']]) {
+      for (const document of read(key, []) || []) (document.assignmentHistory || []).forEach((event, index) => rows.push(record('document', origin, { id: `portfolio:${document.id}:${index}`, at: event.at }, {
+        title: 'Responsable comercial cambiado', reference: document.id, user: event.by,
+        detail: `${event.from?.name || 'Sin asignar'} → ${event.to?.name || 'Sin asignar'} · Motivo: ${event.reason || 'No registrado'}`
+      })));
     }
     (read('nexo-sales-quotations',[])||[]).forEach(quotation=>(quotation.editHistory||[]).forEach((event,index)=>rows.push(record('document','Cotizaciones',{id:`quotation-revision:${quotation.id}:${index}`,at:event.at},{
       title:event.kind==='renewal'?'Cotización renovada':event.newQuotationId?'Cotización editada y sustituida':'Edición justificada de cotización',reference:quotation.id,user:event.by,

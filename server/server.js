@@ -9,6 +9,7 @@ const clientReadiness = require('../client-readiness');
 const ordersCore = require('../orders-core');
 const productIdentities = require('./product-identities');
 const { openDatabase, hasOperationalState, readState, readStateKeys, stateEgressDiagnostics, saveState, saveStates, importSnapshot, resetOperationalData, emptyTrainingState, listResource, listAudit, listQuotationHistory, createApproval, listApprovals, decideApproval, executiveDashboard, operationalAlerts, listClientQuotations, createInternalOrder, updateInternalOrder, activateInternalOrder, cancelInternalOrder, registerClientAdvance, STATE_KEYS } = require('./db');
+const portfolioHandover = require('../portfolio-handover');
 const { assess: assessQuotationConversion, isExpired: quotationIsExpired, isSuperseded: quotationIsSuperseded, sameRevisionClient, validRenewal } = require('../quotation-conversion');
 const { currentUser, login, createSessionForUser, setupReady, setupAdministrator, setPassword, sessionCookie, clearSession, clearUserSessions, verifyUserPassword } = require('./auth');
 const { registrationOptions, verifyRegistration, authenticationOptions, verifyAuthentication, hasPasskey } = require('./passkeys');
@@ -162,7 +163,7 @@ function mergeSellerPortfolio(current = [], incoming = [], user, key) {
   return [...protectedRecords, ...approved.values()];
 }
 
-const LOCKED_IDENTITY_FIELDS = new Set(['ownerId', 'ownerName', 'ownerSellerNumber']);
+const LOCKED_IDENTITY_FIELDS = new Set(['ownerId', 'ownerName', 'ownerSellerNumber', 'assignmentHistory']);
 function lockedBusinessSnapshot(record) {
   return Object.fromEntries(Object.entries(record || {}).filter(([key]) => !LOCKED_IDENTITY_FIELDS.has(key)));
 }
@@ -291,6 +292,20 @@ async function readWriteContext(db, stateKeys, workspace = 'operational') {
     permissionState,
     currentState: { ...workspaceState, 'nexo-access-v1': permissionState['nexo-access-v1'] || {} }
   };
+}
+
+const portfolioKeys = ['nexo-clients', 'nexo-sales-quotations', 'nexo-commercial-orders'];
+const portfolioState = state => ({ clients: state['nexo-clients'] || [], quotations: state['nexo-sales-quotations'] || [], orders: state['nexo-commercial-orders'] || [] });
+async function assertReleasedSellers(db, beforeAccess, nextAccess, proposedClients = null) {
+  const before = beforeAccess?.users || [], after = nextAccess?.users || [];
+  const released = before.filter(user => { const next = after.find(item => item.id === user.id); return user.role === 'seller' && (!next || next.role !== 'seller' || (user.status === 'active' && next.status !== 'active')); });
+  if (!released.length) return;
+  const state = await readStateKeys(db, portfolioKeys, 'operational');
+  if (proposedClients) state['nexo-clients'] = proposedClients;
+  for (const user of released) {
+    const counts = portfolioHandover.summary(portfolioState(state), user).counts;
+    if (counts.clients || counts.quotations || counts.orders) throw Object.assign(new Error(`${user.name} conserva ${counts.clients} clientes, ${counts.quotations} cotizaciones y ${counts.orders} pedidos. Revisa y reasigna la cartera antes de darlo de baja.`), { status: 409 });
+  }
 }
 
 const sameValue = (left, right) => JSON.stringify(left ?? null) === JSON.stringify(right ?? null);
@@ -527,6 +542,25 @@ async function createApp(options = {}) {
         const operationalState = rawState || (workspace === 'training' ? { 'nexo-access-v1': accessState['nexo-access-v1'] || {} } : await readState(db)), trainingState = workspace === 'training' ? { ...emptyTrainingState(), ...(await readState(db, 'training')) } : null, sourceState = workspace === 'training' ? { ...trainingState, 'nexo-access-v1': operationalState['nexo-access-v1'] } : operationalState, state = authenticated ? stateForUser(sourceState, authenticated) : sourceState;
         return sendBootstrap(response, request, { ok: true, empty: Object.keys(state).length === 0, partial: false, state, revisions, readableKeys: effectiveReadableKeys, allowedKeys }, etag);
       }
+      if (request.method === 'GET' && /^\/api\/seller-portfolio\/[^/]+$/.test(pathname)) {
+        const permissionState = await readPermissionState(db);
+        if (!authenticated || !['administrator', 'developer', 'supervisor'].includes(authenticated.role) || !can(authenticated, permissionState, 'client_manage')) return sendJson(response, 403, { ok: false, error: 'Tu perfil no puede revisar carteras de vendedores.' });
+        const sellerId = decodeURIComponent(pathname.slice('/api/seller-portfolio/'.length));
+        const seller = (permissionState['nexo-access-v1']?.users || []).find(user => user.id === sellerId && user.role === 'seller');
+        if (!seller) return sendJson(response, 404, { ok: false, error: 'El vendedor no está disponible.' });
+        const state = await readStateKeys(db, portfolioKeys, requestedWorkspace(request));
+        return sendJson(response, 200, { ok: true, seller: { id: seller.id, name: seller.name, sellerNumber: seller.sellerNumber || '', status: seller.status }, portfolio: portfolioHandover.summary(portfolioState(state), seller) });
+      }
+      if (request.method === 'POST' && pathname === '/api/seller-portfolio/transfer') {
+        const permissionState = await readPermissionState(db);
+        if (!authenticated || !['administrator', 'developer', 'supervisor'].includes(authenticated.role) || !['client_manage', 'quotation_manage', 'client_order_manage'].every(permission => can(authenticated, permissionState, permission))) return sendJson(response, 403, { ok: false, error: 'Tu perfil no puede traspasar carteras.' });
+        const body = await readJson(request), users = permissionState['nexo-access-v1']?.users || [];
+        const source = body.sourceId ? users.find(user => user.id === body.sourceId) : { id: '', name: 'Sin asignar', role: 'seller', status: 'inactive' }, target = users.find(user => user.id === body.targetId);
+        const workspace = requestedWorkspace(request), current = await readStateKeys(db, portfolioKeys, workspace);
+        const result = portfolioHandover.transfer(portfolioState(current), { source, target, clientIds: body.clientIds, quotationIds: body.quotationIds, orderIds: body.orderIds, reason: body.reason, actor: authenticated });
+        const revisions = await saveStates(db, [['nexo-clients', result.state.clients], ['nexo-sales-quotations', result.state.quotations], ['nexo-commercial-orders', result.state.orders]], authenticated.name, authenticated.id, workspace);
+        return sendJson(response, 200, { ok: true, moved: result.moved, remaining: portfolioHandover.summary(result.state, source).counts, revisions });
+      }
       if (request.method === 'PUT' && pathname === '/api/state-batch') {
         if (!authenticated) return sendJson(response, 401, { ok: false, error: 'Inicia sesión para guardar cambios.' });
         const workspace = requestedWorkspace(request), body = await readJson(request), entries = Object.entries(body.state || {});
@@ -537,7 +571,7 @@ async function createApp(options = {}) {
           const permission = STATE_PERMISSIONS[stateKey];
           if (!permission || !canWriteState(authenticated, permissionState, stateKey)) return sendJson(response, 403, { ok: false, error: `Tu perfil no tiene permiso para modificar ${stateKey}.` });
           if (stateKey === 'nexo-order-operations-v1') { assertOperationalWriteAllowed(currentState[stateKey], candidate, authenticated, permissionState); await enforceShortageSubstitutions(db,currentState[stateKey],candidate,workspace); }
-          if (stateKey === 'nexo-access-v1') enforceAccessStatePolicy(currentState, candidate, authenticated);
+          if (stateKey === 'nexo-access-v1') { enforceAccessStatePolicy(currentState, candidate, authenticated); await assertReleasedSellers(db, currentState['nexo-access-v1'], candidate, submittedClients); }
           if (stateKey === 'nexo-movements') inventoryProof.assertNewMovements(currentState[stateKey] || [], candidate);
           const payload = authenticated.role === 'seller' && SELLER_WRITE_OWNED_KEYS.has(stateKey) ? mergeSellerPortfolio(currentState[stateKey], candidate, authenticated, stateKey) : candidate;
           if (stateKey === 'nexo-sales-quotations') enforceRequiredQuotationLock(currentState, payload);
@@ -555,7 +589,7 @@ async function createApp(options = {}) {
         if (!permission || !canWriteState(authenticated, permissionState, stateKey)) return sendJson(response, 403, { ok: false, error: 'Tu perfil no tiene permiso para modificar esta información.' });
         const body = await readJson(request);
         if (stateKey === 'nexo-order-operations-v1') { assertOperationalWriteAllowed(currentState[stateKey], body.payload, authenticated, permissionState); await enforceShortageSubstitutions(db,currentState[stateKey],body.payload,workspace); }
-        if (stateKey === 'nexo-access-v1') enforceAccessStatePolicy(currentState, body.payload, authenticated);
+        if (stateKey === 'nexo-access-v1') { enforceAccessStatePolicy(currentState, body.payload, authenticated); await assertReleasedSellers(db, currentState['nexo-access-v1'], body.payload); }
         if (stateKey === 'nexo-movements') inventoryProof.assertNewMovements(currentState[stateKey] || [], body.payload);
         const payload = authenticated.role === 'seller' && SELLER_WRITE_OWNED_KEYS.has(stateKey) ? mergeSellerPortfolio(currentState[stateKey], body.payload, authenticated, stateKey) : body.payload;
         if (stateKey === 'nexo-sales-quotations') enforceRequiredQuotationLock(currentState, payload);
@@ -580,6 +614,7 @@ async function createApp(options = {}) {
         if (target.role === 'developer' && authenticated.role !== 'developer') return sendJson(response, 403, { ok: false, error: 'Solo Desarrollo puede eliminar una cuenta de Desarrollo.' });
         const activeAdmins = users.filter(user => user.status === 'active' && user.role === 'administrator');
         if (target.role === 'administrator' && target.status === 'active' && activeAdmins.length === 1) return sendJson(response, 400, { ok: false, error: 'Debe permanecer al menos un administrador activo.' });
+        if (target.role === 'seller') await assertReleasedSellers(db, access, { ...access, users: users.filter(user => user.id !== userId) });
         const nextAccess = { ...access, users: users.filter(user => user.id !== userId), audit: [...(access.audit || []), { id: `ACL-${Date.now()}`, type: 'user_deleted', entityId: userId, actorId: authenticated.id, at: new Date().toISOString(), before: target, reason }] };
         await saveState(db, 'nexo-access-v1', nextAccess, authenticated.name);
         await db.query('DELETE FROM users WHERE id=$1', [userId]);
