@@ -237,11 +237,13 @@ test('todos los modales y menús auxiliares usan la identidad de la paleta activ
   assert.match(css, /#clientList button\[data-edit-client\][\s\S]*?var\(--bio-primary\) 38%, var\(--bio-surface\)/);
   assert.match(css, /#clientList button\[data-toggle-client-block\][\s\S]*?var\(--bio-warning\) 38%, var\(--bio-surface\)/);
   assert.match(css, /#clientList button\[data-retire-client\][\s\S]*?var\(--bio-danger\) 38%, var\(--bio-surface\)/);
-  assert.match(html, /client-action-colors/);
-  assert.match(html, /\[data-add-advance\].*?#d9f3e5/);
-  assert.match(html, /\[data-edit-client\].*?#dceffd/);
-  assert.match(html, /\[data-toggle-client-block\].*?#ffedc9/);
-  assert.match(html, /\[data-retire-client\].*?#ffe0e4/);
+  const buttons = fs.readFileSync(require.resolve('../button-system.css'), 'utf8');
+  assert.match(html, /button-system\.css/);
+  assert.match(buttons, /#clientList :is\(\[data-add-advance\], \[data-reactivate-client\]\)/);
+  assert.match(buttons, /#clientList \[data-toggle-client-block\]/);
+  assert.match(buttons, /#clientList \[data-retire-client\]/);
+  assert.match(buttons, /\.order-dialog \.order-line-action/);
+  assert.match(buttons, /#quotationCancelDialog \.modal-actions \.submit/);
 });
 
 test('la tarjeta de divisas conserva icono, contenido y acción como columnas independientes', () => {

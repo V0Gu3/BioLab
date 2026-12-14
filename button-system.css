@@ -1,0 +1,192 @@
+/* Controles operativos: mismas dimensiones y estados en todas las vistas. */
+:root {
+  --bio-button-icon-size: 34px;
+  --bio-button-radius: 8px;
+  --bio-button-blue: var(--bio-primary-readable);
+  --bio-button-green: var(--bio-success-deep);
+  --bio-button-amber: var(--bio-warning-deep);
+  --bio-button-red: var(--bio-danger-deep);
+  --action-tone: var(--bio-button-blue);
+}
+
+:root[data-theme="dark"] {
+  --bio-button-blue: color-mix(in srgb, var(--bio-primary) 78%, #fff);
+  --bio-button-green: var(--bio-success);
+  --bio-button-amber: var(--bio-warning);
+  --bio-button-red: var(--bio-danger);
+}
+
+button { font-family: Manrope, Arial, sans-serif; }
+button:focus-visible { outline: 2px solid var(--bio-primary) !important; outline-offset: 2px; }
+button:disabled { cursor: not-allowed; transform: none !important; box-shadow: none !important; }
+
+:is(.primary-action, .secondary-action, .submit, .cancel, .confirm-submit,
+  .quotation-emit-button, .quotation-reset-button, .preview-download, .preview-cancel) {
+  min-height: 40px;
+  border-radius: var(--bio-button-radius);
+}
+
+:is(.filter, .commercial-order-action, .order-line-action,
+  .tracking-quick-primary, .tracking-quick-secondary,
+  .delivery-quick-primary, .delivery-quick-secondary) {
+  min-height: 34px;
+  border-radius: var(--bio-button-radius);
+}
+
+:is(.icon-button, .help, .quotation-convert, .quotation-download,
+  .download-record, .download-quotation, .download-purchase-order,
+  .evidence-button, .audit-download, .download-price-audit,
+  .order-row-action, .supplier-order-action,
+  .product-row-actions button, .row-review-actions button,
+  .supplier-card-actions button) {
+  flex: 0 0 var(--bio-button-icon-size);
+  width: var(--bio-button-icon-size) !important;
+  height: var(--bio-button-icon-size) !important;
+  min-height: var(--bio-button-icon-size) !important;
+  border-radius: var(--bio-button-radius) !important;
+  padding: 0 !important;
+  display: inline-grid;
+  place-items: center;
+}
+
+.product-row-actions, .row-review-actions, .supplier-card-actions,
+.quotation-history-actions { align-items: center; flex-wrap: nowrap; }
+
+:is(.audit-pagination, .tracking-pagination, .price-catalog-pagination,
+  .product-catalog-pagination, .internal-orders-pagination) button:not(.active):not([aria-current="page"]) {
+  min-height: 34px;
+  border-radius: var(--bio-button-radius);
+  border-color: var(--bio-border);
+  background: var(--bio-surface-raised);
+  color: var(--bio-text);
+}
+
+:is(.audit-pagination, .tracking-pagination, .price-catalog-pagination,
+  .product-catalog-pagination, .internal-orders-pagination) button:hover:not(:disabled) {
+  border-color: var(--bio-primary);
+  background: var(--bio-primary-soft);
+}
+
+/* Las acciones de registro comparten una superficie y mantienen su significado. */
+#clientList .quotation-history-row > div:last-child .quotation-download,
+#quotationHistory :is(.quotation-convert, .quotation-download),
+#commercialOrderList .commercial-order-action,
+.supplier-card-actions button,
+.product-row-actions button,
+.row-review-actions button {
+  border: 1px solid color-mix(in srgb, var(--action-tone) 30%, var(--bio-border)) !important;
+  background: color-mix(in srgb, var(--action-tone) 10%, var(--bio-surface-raised)) !important;
+  color: var(--action-tone) !important;
+  box-shadow: none !important;
+}
+
+#clientList :is([data-add-advance], [data-reactivate-client]),
+#quotationHistory :is([data-convert-quotation], [data-sales-quotation-excel]),
+#commercialOrderList .action-primary { --action-tone: var(--bio-button-green); }
+
+#clientList [data-toggle-client-block] { --action-tone: var(--bio-button-amber); }
+
+#clientList [data-retire-client],
+#quotationHistory [data-delete-quotation],
+.supplier-card-actions [data-delete-supplier],
+#productCatalogBody .product-retire-action,
+.row-review-actions .danger { --action-tone: var(--bio-button-red); }
+
+#clientList .quotation-history-row > div:last-child .quotation-download:hover:not(:disabled),
+#quotationHistory :is(.quotation-convert, .quotation-download):hover:not(:disabled),
+#commercialOrderList .commercial-order-action:hover:not(:disabled),
+.supplier-card-actions button:hover:not(:disabled),
+.product-row-actions button:hover:not(:disabled),
+.row-review-actions button:hover:not(:disabled) {
+  border-color: var(--action-tone) !important;
+  background: color-mix(in srgb, var(--action-tone) 18%, var(--bio-surface-raised)) !important;
+  transform: translateY(-1px);
+}
+
+/* Formularios y expedientes: confirmar, volver y cerrar tienen la misma jerarquía. */
+:is(#movementDialog, #newProductDialog, #actionConfirmDialog, .system-dialog,
+  .order-dialog, .document-preview-dialog) :is(.modal-actions, .confirm-actions,
+  .order-dialog-actions, .document-preview-actions) :is(.submit, .confirm-submit, .preview-download) {
+  min-height: 40px;
+  border: 1px solid var(--bio-primary-strong) !important;
+  border-radius: var(--bio-button-radius) !important;
+  background: var(--bio-primary-strong) !important;
+  background-image: none !important;
+  color: var(--bio-on-primary) !important;
+  box-shadow: none !important;
+}
+
+:is(#movementDialog, #newProductDialog, #actionConfirmDialog, .system-dialog,
+  .order-dialog, .document-preview-dialog) :is(.modal-actions, .confirm-actions,
+  .order-dialog-actions, .document-preview-actions) :is(.cancel, .preview-cancel),
+.order-dialog .order-line-action {
+  min-height: 34px;
+  border: 1px solid var(--bio-border) !important;
+  border-radius: var(--bio-button-radius) !important;
+  background: var(--bio-surface-raised) !important;
+  background-image: none !important;
+  color: var(--bio-text) !important;
+  box-shadow: none !important;
+}
+
+:is(#movementDialog, #newProductDialog, #actionConfirmDialog, .system-dialog,
+  .order-dialog, .document-preview-dialog) :is(.modal-actions, .confirm-actions,
+  .order-dialog-actions, .document-preview-actions) :is(.cancel, .preview-cancel) {
+  min-height: 40px;
+  padding: 0 14px;
+}
+
+.order-dialog .order-line-action { padding: 0 10px; }
+.order-dialog .order-dialog-actions .cancel { display: inline-flex; align-items: center; justify-content: center; }
+.order-dialog .order-dialog-actions .filter {
+  min-height: 40px;
+  border: 1px solid var(--bio-border) !important;
+  border-radius: var(--bio-button-radius) !important;
+  background: var(--bio-surface-raised) !important;
+  color: var(--bio-text) !important;
+  box-shadow: none !important;
+}
+:is(#movementDialog, #newProductDialog, #actionConfirmDialog, .system-dialog) .modal-title .close,
+.order-dialog .order-dialog-close,
+.document-preview-dialog .document-preview-close {
+  width: var(--bio-button-icon-size) !important;
+  height: var(--bio-button-icon-size) !important;
+  min-height: var(--bio-button-icon-size) !important;
+  border-radius: var(--bio-button-radius) !important;
+  display: inline-grid !important;
+  place-items: center !important;
+  padding: 0 !important;
+}
+#quotationCancelDialog .modal-actions .submit {
+  border-color: var(--bio-danger) !important;
+  background: var(--bio-danger-deep) !important;
+  color: #fff !important;
+}
+
+:is(#movementDialog, #newProductDialog, #actionConfirmDialog, .system-dialog,
+  .order-dialog, .document-preview-dialog) :is(.modal-actions, .confirm-actions,
+  .order-dialog-actions, .document-preview-actions) :is(.submit, .confirm-submit, .preview-download):hover:not(:disabled) {
+  background: var(--bio-primary) !important;
+  border-color: var(--bio-primary) !important;
+  color: var(--bio-on-primary) !important;
+}
+
+:is(#movementDialog, #newProductDialog, #actionConfirmDialog, .system-dialog,
+  .order-dialog, .document-preview-dialog) :is(.modal-actions, .confirm-actions,
+  .order-dialog-actions, .document-preview-actions) :is(.cancel, .preview-cancel):hover:not(:disabled),
+.order-dialog .order-line-action:hover:not(:disabled) {
+  border-color: var(--bio-primary) !important;
+  background: var(--bio-primary-soft) !important;
+}
+
+:is(#movementDialog, #newProductDialog, #actionConfirmDialog, .system-dialog,
+  .order-dialog, .document-preview-dialog) :is(.modal-actions, .confirm-actions,
+  .order-dialog-actions, .document-preview-actions) .submit.danger {
+  border-color: var(--bio-danger) !important;
+  background: var(--bio-danger-deep) !important;
+  color: #fff !important;
+}
+
+@media (max-width: 580px) {
+  .order-dialog .order-line-action { white-space: normal; }
+}
