@@ -19,6 +19,7 @@
     { "source": "/api/dashboard/executive", "destination": "/api/internal-orders-handler?__forward_path=dashboard/executive" },
     { "source": "/api/evidence", "destination": "/api/internal-orders-handler?__forward_path=evidence" },
     { "source": "/api/evidence/(.*)", "destination": "/api/internal-orders-handler?__forward_path=evidence/$1" },
+    { "source": "/api/seller-portfolio/(.*)", "destination": "/api/internal-orders-handler?__forward_path=seller-portfolio/$1" },
     { "source": "/api/internal-orders", "destination": "/api/internal-orders-handler" },
     { "source": "/api/internal-orders/(.*)", "destination": "/api/internal-orders-handler?__internal_path=$1" }
   ],

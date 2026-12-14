@@ -4,6 +4,11 @@ const { createApp } = require('../server/server');
 const { createTestDatabase } = require('./helpers/postgres');
 const { readStateKeys } = require('../server/db');
 
+test('Vercel dirige la revisión y el traspaso de cartera a la API', () => {
+  const route = require('../vercel.json').rewrites.find(item => item.source === '/api/seller-portfolio/(.*)');
+  assert.equal(route?.destination, '/api/internal-orders-handler?__forward_path=seller-portfolio/$1');
+});
+
 test('la API exige traspasar clientes y documentos antes de bloquear al vendedor', async () => {
   const db = await createTestDatabase(), bootstrapToken = 'portfolio-bootstrap', server = await createApp({ db, bootstrapToken });
   await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
