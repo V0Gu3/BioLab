@@ -149,6 +149,7 @@ button:disabled { cursor: not-allowed; transform: none !important; box-shadow: n
 :is(#movementDialog, #newProductDialog, #actionConfirmDialog, .system-dialog) .modal-title .close,
 .order-dialog .order-dialog-close,
 .document-preview-dialog .document-preview-close {
+  flex: 0 0 var(--bio-button-icon-size) !important;
   width: var(--bio-button-icon-size) !important;
   min-width: var(--bio-button-icon-size) !important;
   height: var(--bio-button-icon-size) !important;
